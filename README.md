@@ -36,6 +36,8 @@ coorlay добавляет CarPlay по USB и Wi-Fi на штатную маг�
 - Автозапуск вместе с магнитолой и автоматическое подключение к iPhone.
 - Интерфейс на русском и английском и сохранение журнала диагностики.
 
+[Как снять подробный лог — короткая инструкция с картинками](docs/logs/README.md)
+
 ## Сборка
 
 Для сборки нужны JDK 25 (подходит JBR из Android Studio), Android SDK Platform 37, Build Tools 37.0.0 и NDK 23.2.8568313. Gradle Wrapper загружает Gradle 9.5.0. Версия Android Gradle Plugin — 9.3.0.

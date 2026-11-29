@@ -36,6 +36,8 @@ Check the full head unit software version for H30, H40, or H50. Start with USB o
 - Automatic startup with the head unit and automatic connection to your iPhone.
 - Russian and English interface and diagnostic log export.
 
+[How to save detailed logs — a short illustrated guide](docs/logs/README.en.md)
+
 ## Building
 
 You need JDK 25 (the JBR bundled with Android Studio works), Android SDK Platform 37, Build Tools 37.0.0, and NDK 23.2.8568313. The Gradle Wrapper downloads Gradle 9.5.0. The project uses Android Gradle Plugin 9.3.0.
