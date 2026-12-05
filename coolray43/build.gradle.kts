@@ -1,12 +1,22 @@
 import java.util.Properties
 
 plugins { id("com.android.application") }
-val authentication = providers.environmentVariable("COORLAY_AUTH_ASSETS_DIR").orNull
-    ?.let { file(it).canonicalFile }
-    ?: rootProject.file("build-inputs/runtime-assets").canonicalFile
+val wiredEnabled = providers.gradleProperty("okavangoAuthorizedWired").orNull == "true"
+val authentication = if (wiredEnabled) {
+    providers.environmentVariable("COORLAY_AUTH_ASSETS_DIR").orNull
+        ?.let { file(it).canonicalFile }
+        ?: error("Set COORLAY_AUTH_ASSETS_DIR to the approved accessory inputs for this build.")
+} else null
+val wiredCurrent = if (wiredEnabled) {
+    providers.gradleProperty("okavangoWiredCurrentMilliAmps").orNull?.toIntOrNull()
+        ?.takeIf { it in 0..65535 }
+        ?: error("Set okavangoWiredCurrentMilliAmps to the approved Okavango iAP2 current advertisement.")
+} else 0
+val authenticationAssetNames = listOf("offline-mfi/identity.pk8", "offline-mfi/certificate.p7b")
+val stagedAuthentication = layout.buildDirectory.dir("generated/okavango-auth-assets")
 val signingStore = providers.environmentVariable("COORLAY_SIGNING_STORE_FILE").orNull
     ?.let { file(it).canonicalFile }
-    ?: rootProject.file("build-inputs/signing/coorlay.keystore").canonicalFile
+    ?: rootProject.file("build-inputs/signing/okavango-dev.keystore").canonicalFile
 // storePassword, keyAlias and keyPassword of the keystore; without this file the debug-keystore defaults apply.
 val signingProperties = (providers.environmentVariable("COORLAY_SIGNING_PROPERTIES").orNull
     ?.let { file(it).canonicalFile }
@@ -16,27 +26,35 @@ val signingProperties = (providers.environmentVariable("COORLAY_SIGNING_PROPERTI
 android {
     namespace = "com.coorlay.coolray"
     compileSdk = 37
-    // Use the legacy-core toolchain to strip native symbols when packaging the APK.
+    buildToolsVersion = "37.0.0"
     ndkVersion = "23.2.8568313"
     buildFeatures { buildConfig = true }
     useLibrary("android.test.runner")
     useLibrary("android.test.base")
     defaultConfig {
-        applicationId = "com.coorlay"
-        minSdk = 18
+        applicationId = "com.okavango.carplay.dev"
+        minSdk = 22
         targetSdk = 22
-        versionCode = 11
-        versionName = "1.0.4"
+        // Future wired updates must succeed the diagnostic package’s version code.
+        versionCode = if (wiredEnabled) 13 else 10
+        versionName = if (wiredEnabled) "1.0.4-2-okavango-dev" else "1.0.4-2-okavango-diagnostics"
         multiDexEnabled = true
         // ClusterMediaTest's relay runs in the test package's own process, which loads only the main DEX.
         multiDexKeepProguard = file("multidex-test-keep.pro")
-        // Test builds ("-debug") keep the detailed journal on; releases start with it off.
-        val testBuild = versionName.orEmpty().endsWith("-debug")
-        buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", testBuild.toString())
+        buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", "true")
+        buildConfigField("boolean", "WIRED_ENABLED", wiredEnabled.toString())
+        buildConfigField("int", "WIRED_CURRENT_MILLIAMPS", wiredCurrent.toString())
+        buildConfigField("boolean", "COOLRAY_INTEGRATION_ENABLED", "false")
+        buildConfigField("boolean", "AUTOMATIC_CONNECTION_ENABLED", "false")
+        buildConfigField("boolean", "WIRELESS_ENABLED", "false")
+        manifestPlaceholders["launcherActivity"] = if (wiredEnabled) ".CoolrayActivity" else ".OkavangoDiagnosticsActivity"
+        manifestPlaceholders["wiredEnabled"] = wiredEnabled.toString()
         testInstrumentationRunner = "com.coorlay.coolray.CoolrayTestRunner"
-        ndk { abiFilters += listOf("armeabi-v7a", "x86", "x86_64") }
+        ndk { abiFilters += "armeabi-v7a" }
     }
-    sourceSets.getByName("main").assets.srcDir(authentication)
+    if (wiredEnabled) {
+        sourceSets.getByName("main").assets.directories += stagedAuthentication.get().asFile.absolutePath
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -52,9 +70,7 @@ android {
         enableV1Signing = true; enableV2Signing = true
     }
     buildTypes.getByName("release") {
-        // The shipped APK. R8 keeps only the BouncyCastle/Kotlin/JmDNS code coorlay calls, so the
-        // API-18 Dalvik extracts and optimizes far less DEX after every update. Same key as debug,
-        // so it installs over earlier coorlay builds. Not obfuscated: journals keep real class names.
+        // Debug and release variants use the isolated Okavango development key.
         isMinifyEnabled = true
         signingConfig = signingConfigs.getByName("debug")
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -73,13 +89,22 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
 }
-val verifyAuthentication by tasks.registering {
+val verifyDevelopmentInputs by tasks.registering {
     doLast {
-        check(authentication.isDirectory) { "MFi assets directory is missing: $authentication" }
         check(signingStore.isFile) { "APK signing keystore is missing: $signingStore" }
-        check(listOf("identity.pk8", "certificate.p7b").all {
-            authentication.resolve("offline-mfi/$it").let { path -> path.isFile && path.length() > 0 }
-        }) { "Required MFi input is missing" }
+        if (authentication != null) {
+            check(authenticationAssetNames.all {
+                authentication.resolve(it).let { path -> path.isFile && path.length() > 0 }
+            }) { "Approved MFi accessory inputs are missing." }
+        }
     }
 }
-tasks.named("preBuild") { dependsOn(verifyAuthentication) }
+tasks.named("preBuild") { dependsOn(verifyDevelopmentInputs) }
+if (authentication != null) {
+    val stageAuthentication by tasks.registering(Sync::class) {
+        dependsOn(verifyDevelopmentInputs)
+        from(authentication) { include(authenticationAssetNames) }
+        into(stagedAuthentication)
+    }
+    tasks.named("preBuild") { dependsOn(stageAuthentication) }
+}

@@ -34,7 +34,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         const val EXTRA_AUTOSTART = "autostart"
         fun autoConnectEnabled(context: Context) =
-            context.getSharedPreferences("coolray43", Context.MODE_PRIVATE).getBoolean("autoConnect", true)
+            BuildConfig.AUTOMATIC_CONNECTION_ENABLED &&
+                context.getSharedPreferences("coolray43", Context.MODE_PRIVATE).getBoolean("autoConnect", true)
     }
     private val tasks = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -283,21 +284,24 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
             updateVideoBounds(right - left, bottom - top)
         }
         ConnectionDiagnostics.platform(this).forEach { log(it, display = false) }
-        try { registerReceiver(bluetoothEvents, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply { addAction(OEM_SOURCE_CHANGED); addAction(OEM_CALL_STATE) }) }
-        catch (error: Exception) { log("BT STATE receiver: ${error.javaClass.simpleName}: ${error.message}", display = false) }
-        try { registerReceiver(p2pEvents, IntentFilter(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION).apply {
-            addAction(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION) }) }
-        catch (error: Exception) { log("P2P STATE receiver: ${error.javaClass.simpleName}: ${error.message}", display = false) }
-        log(WifiDirectReadiness.describe(applicationContext, prefs) + "; mode=${if (hotspotMode(prefs)) "hotspot" else "Wi-Fi Direct"}", display = false)
-        // A previous run that held Bluetooth off for wireless CarPlay and did not get to turn it on again.
-        restoreBluetooth("coorlay started")
-        // Wheel keys are always on: the setting was removed (user, 2026-10-12).
-        hardKeys = OemHardKeys(this, report = { log(it, display = false) }) { key, action ->
-            runOnUiThread { if (!destroyed) onWheelKey(key, action) }
-        }.also { it.start() }
-        log(tr("Готово к подключению  ·  CarPlay для вашего Coolray", "Ready to connect  ·  CarPlay for your Coolray"))
+        if (BuildConfig.COOLRAY_INTEGRATION_ENABLED) {
+            try { registerReceiver(bluetoothEvents, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply { addAction(OEM_SOURCE_CHANGED); addAction(OEM_CALL_STATE) }) }
+            catch (error: Exception) { log("BT STATE receiver: ${error.javaClass.simpleName}: ${error.message}", display = false) }
+            restoreBluetooth("coorlay started")
+            hardKeys = OemHardKeys(this, report = { log(it, display = false) }) { key, action ->
+                runOnUiThread { if (!destroyed) onWheelKey(key, action) }
+            }.also { it.start() }
+        }
+        if (BuildConfig.WIRELESS_ENABLED) {
+            try { registerReceiver(p2pEvents, IntentFilter(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION).apply {
+                addAction(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION) }) }
+            catch (error: Exception) { log("P2P STATE receiver: ${error.javaClass.simpleName}: ${error.message}", display = false) }
+            log(WifiDirectReadiness.describe(applicationContext, prefs) + "; mode=${if (hotspotMode(prefs)) "hotspot" else "Wi-Fi Direct"}", display = false)
+        }
+        log("Ready for manual USB connection")
+        if (!BuildConfig.AUTOMATIC_CONNECTION_ENABLED) return
         if (!pendingVpn && intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) connect(false, manual = false)
-        if (prefs.getBoolean(AUTO_WIRELESS, false)) {
+        if (BuildConfig.WIRELESS_ENABLED && prefs.getBoolean(AUTO_WIRELESS, false)) {
             autoConnect = true
             handler.postDelayed(autoTick, AUTO_FIRST_DELAY_MS)
             log("AUTO connect enabled; first wireless check in ${AUTO_FIRST_DELAY_MS / 1000} s", display = false)
@@ -359,6 +363,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     /** Ordinary Android media keys (other firmwares, USB/Bluetooth remotes). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!BuildConfig.COOLRAY_INTEGRATION_ENABLED) return super.dispatchKeyEvent(event)
         val active = controller
         if (active != null) {
             val button = CarPlayMediaButton.forKeyCode(event.keyCode)
@@ -375,6 +380,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!BuildConfig.AUTOMATIC_CONNECTION_ENABLED) return
         if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
             // The controller owns attach/re-enumeration events during an active connection.
             // USB wins over a wireless attempt that has not shown CarPlay yet.
@@ -405,6 +411,14 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     private fun connect(wireless: Boolean, manual: Boolean = true) {
+        if (!BuildConfig.WIRED_ENABLED || (!manual && !BuildConfig.AUTOMATIC_CONNECTION_ENABLED)) return
+        if (wireless && !BuildConfig.WIRELESS_ENABLED) {
+            CoorlayPanel(this, "CarPlay Dev").apply {
+                message("This build supports manual USB connection.")
+                show()
+            }
+            return
+        }
         // A card pressed by the driver ends the automatic attempts until coorlay starts again.
         if (manual) stopAuto("manual ${if (wireless) "wireless" else "USB"} connection")
         if (menuOverCarPlay && videoActive && controller != null) {
@@ -766,6 +780,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun beginBluetooth(forCarPlay: Boolean) {
+        if (!BuildConfig.WIRELESS_ENABLED && !BuildConfig.COOLRAY_INTEGRATION_ENABLED) return
         if (forCarPlay) progressStep(WirelessStep.BLUETOOTH, tr("Включение Bluetooth магнитолы…", "Turning on the head-unit Bluetooth…"))
         cancelPreflight()
         if (OemBluetoothControl.isAvailable(applicationContext)) {
@@ -819,6 +834,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     private fun readBluetooth(): BluetoothSnapshot {
+        if (!BuildConfig.COOLRAY_INTEGRATION_ENABLED) return BluetoothSnapshot(null, error = "Coolray integration disabled")
         if (!AnwBluetoothTransport.available(applicationContext)) return BluetoothSnapshot.read()
         return try {
             AnwBluetoothTransport.open(applicationContext) { log(it, display = false) }.use { client ->
@@ -1031,7 +1047,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         resumed = true
         // After the USB-attach and VPN paths have had their turn; the root installer opens coorlay when it is done.
         handler.removeCallbacks(probeTick)
-        handler.postDelayed(probeTick, WIFI_DIRECT_PROBE_DELAY_MS)
+        if (BuildConfig.WIRELESS_ENABLED) handler.postDelayed(probeTick, WIFI_DIRECT_PROBE_DELAY_MS)
         // Some factory permission activities omit the result callback. Confirm the actual grant.
         if (pendingVpn && vpnWindowDeparted) {
             resumeAfterVpn()
@@ -1092,6 +1108,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     private fun startSession(wireless: Boolean, recoveringUsb: Boolean = false) {
+        if (!BuildConfig.WIRED_ENABLED || (wireless && !BuildConfig.WIRELESS_ENABLED)) return
         sessionWireless = wireless
         lastWirelessStatus = null
         // A USB attach intent can arrive during onCreate, before fullscreen layout.
@@ -1154,14 +1171,14 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 // zeros it treats the OEM Bluetooth as a separate A2DP speaker and moves music there
                 // when the OEM Bluetooth player starts (MODE). Wired CarPlay must not depend on the
                 // OEM binder, so the read is bounded and zeros remain the fallback.
-                val mac = bluetoothSnapshot?.localAddress?.takeIf { it != NO_BLUETOOTH_ADDRESS }
-                    ?: wiredBluetoothAddress()
-                    ?: NO_BLUETOOTH_ADDRESS
-                log("CarPlay bluetoothIDs=${if (mac == NO_BLUETOOTH_ADDRESS) "none" else "OEM adapter"}", display = false)
+                val mac = if (BuildConfig.COOLRAY_INTEGRATION_ENABLED) {
+                    bluetoothSnapshot?.localAddress?.takeIf { it != NO_BLUETOOTH_ADDRESS } ?: wiredBluetoothAddress()
+                } else null
+                log("CarPlay bluetoothIDs=${if (mac == null) "none" else "OEM adapter"}", display = false)
                 // Always on since the switch was removed (agreed 2026-10-13).
                 val microphone = true
-                val appName = getString(R.string.app_name)
-                val airplay = AirPlayConfig(appName, CoorlayBootstrap.deviceId(identity), mac, "220.68",
+                val appName = getString(R.string.carplay_accessory_name)
+                val airplay = AirPlayConfig(appName, CoorlayBootstrap.deviceId(identity), mac ?: NO_BLUETOOTH_ADDRESS, "220.68",
                     AirPlayDisplayConfig(size.width, size.height, fps = 30), hevc = false, microphone = microphone,
                     manufacturer = appName, model = "Coolray Neusoft", oemLabel = "GEELY",
                     // CarPlay's "back to the car" icon; without it iOS shows a blank tile with no label.
@@ -1191,11 +1208,12 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     wirelessBluetoothDeviceAddress = if (wireless) sessionPhone ?: prefs.getString(CHOSEN_PHONE, null) else null,
                     wirelessBluetoothPreferredAddress = sessionPreferredPhone ?: prefs.getString(LAST_PHONE, null),
                     wiredUsbConfiguration = null,
-                    availableCurrentMilliAmps = if (prefs.getBoolean(USB_CHARGING_LIMIT, defaultUsbChargingLimit())) 1000 else 2400,
+                    availableCurrentMilliAmps = BuildConfig.WIRED_CURRENT_MILLIAMPS,
                     detailedTransportLogs = detailedLogs)
                 if (!wireless) log("USB configuration preference=${runtime.wiredUsbConfiguration ?: "auto"}; " +
                     "advertised current=${runtime.availableCurrentMilliAmps} mA", display = false)
-                val mediaSink = AndroidMediaSink(this, size.width, size.height, report = { log(it) },
+                val mediaSink = AndroidMediaSink(this, size.width, size.height,
+                    preferredDecoder = "OMX.MTK.VIDEO.DECODER.AVC", report = { log(it) },
                     onVideoActive = { runOnUiThread { if (generation == run && !destroyed) {
                         if (wireless && !videoActive) handler.postDelayed({ if (generation == run && !destroyed) bluetoothOffForCarPlay(run, 1) }, BT_OFF_DELAY_MS)
                         videoActive = true
@@ -1216,7 +1234,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                                 "no changeModes, no pause", display = false)
                             return@lost
                         }
-                        if (!driverChoseSource() && spuriousTakeoverAllowed()) {
+                        if (BuildConfig.COOLRAY_INTEGRATION_ENABLED && !driverChoseSource() && spuriousTakeoverAllowed()) {
                             // Not a MODE press: e.g. the stock Bluetooth player when A2DP to the CarPlay iPhone comes up.
                             log("Audio focus taken without MODE (${oemAudioState()}); CarPlay music keeps playing", display = false)
                             runOnUiThread { if (!destroyed) sink?.resumeMusic("focus taken without MODE") }
@@ -1311,13 +1329,10 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 newController = receiver
                 if (generation != run) { receiver.close(); mediaSink.close(); return@execute }
                 sink = mediaSink; controller = receiver
-                // Cluster navigation and track are always on (switches removed, agreed 2026-10-13).
-                run {
+                if (BuildConfig.COOLRAY_INTEGRATION_ENABLED) {
                     val navigation = com.coorlay.hud.CoolrayClusterNavigation(this) { log(it, display = false) }
                     clusterNavigation = navigation
                     receiver.routeListener = { frame -> navigation.accept(frame) }
-                }
-                run {
                     // While another head-unit source owns the speakers (MODE), the cluster shows that source.
                     val media = com.coorlay.hud.CoolrayClusterMedia(this, { mediaSink.musicYielded }) { log(it, display = false) }
                     clusterMedia = media
@@ -1400,6 +1415,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     /** Turns the head-unit Bluetooth back on if coorlay turned it off; also on the next start after a crash. */
     private fun restoreBluetooth(reason: String) {
+        if (!BuildConfig.COOLRAY_INTEGRATION_ENABLED) return
         if (!prefs.getBoolean(BT_OFF_BY_COORLAY, false)) return
         prefs.edit().putBoolean(BT_OFF_BY_COORLAY, false).commit()
         log("Bluetooth: turning the head-unit Bluetooth on again ($reason)", display = false)
@@ -1594,6 +1610,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     /** True when a quiet reconnect was scheduled (the driver is not asked then). */
     private fun recoverUsb(message: String, run: Int): Boolean {
+        if (!BuildConfig.AUTOMATIC_CONNECTION_ENABLED) return false
         if (destroyed || !wiredRequested || generation != run) return false
         val delay = usbRecovery.request(message) ?: return false
         log("USB: transient failure; reconnecting in ${delay / 1000} s", display = false)

@@ -4,8 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CarPlayResolutionTest {
+    @Test fun okavangoFactoryScreenRetains1920By720Aspect() {
+        assertEquals(CarPlayResolution.Size(1920, 720), CarPlayResolution.FACTORY)
+        assertEquals(CarPlayResolution.Size(1920, 720), CarPlayResolution.select(1920, 720).video)
+        assertEquals(CarPlayResolution.Size(1920, 720),
+            CarPlayResolution.fit(CarPlayResolution.Size(1920, 720), CarPlayResolution.FACTORY))
+    }
     @Test fun factoryScreenRetainsItsWorkingCanvas() {
-        assertEquals(CarPlayResolution.Size(1920, 640), CarPlayResolution.select(1920, 640).video)
+        assertEquals(CarPlayResolution.Size(1920, 720), CarPlayResolution.select(1920, 720).video)
     }
     @Test fun commonScreensUseTheirOwnPixelDimensions() {
         for ((width, height) in listOf(800 to 480, 1024 to 600, 1280 to 720, 1920 to 1080)) {
@@ -29,13 +35,13 @@ class CarPlayResolutionTest {
     @Test fun explicitFixedModeRetainsTheFactoryFallbackOnOtherScreens() {
         val selected = CarPlayResolution.select(1280, 720, automatic = false)
         assertEquals(CarPlayResolution.FACTORY, selected.video)
-        assertEquals(CarPlayResolution.Size(1280, 426), CarPlayResolution.fit(selected.viewport, selected.video))
+        assertEquals(CarPlayResolution.Size(1280, 480), CarPlayResolution.fit(selected.viewport, selected.video))
     }
     @Test fun reducedModeRetainsFactoryCompatibilityAndScalesOtherScreens() {
-        assertEquals(CarPlayResolution.Size(1296, 432), CarPlayResolution.select(1920, 640, reduced = true).video)
+        assertEquals(CarPlayResolution.Size(1296, 486), CarPlayResolution.select(1920, 720, reduced = true).video)
         assertEquals(CarPlayResolution.Size(864, 486), CarPlayResolution.select(1280, 720, reduced = true).video)
         assertEquals(CarPlayResolution.Size(540, 324), CarPlayResolution.select(800, 480, reduced = true).video)
-        assertEquals(CarPlayResolution.Size(1296, 432), CarPlayResolution.select(1280, 720, automatic = false, reduced = true).video)
+        assertEquals(CarPlayResolution.Size(1296, 486), CarPlayResolution.select(1280, 720, automatic = false, reduced = true).video)
     }
     @Test fun unavailableViewportUsesKnownFactoryDimensions() {
         for ((width, height) in listOf(0 to 0, 0 to 720, 1280 to -1, 1 to 480))

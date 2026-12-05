@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "coorlay"
-include(":legacy-core", ":coolray43")
+include(":legacy-core", ":coolray43", ":diagnostics")

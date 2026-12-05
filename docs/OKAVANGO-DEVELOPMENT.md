@@ -1,0 +1,280 @@
+# Okavango E01 development
+
+The branch `okavango/e01-wired-baseline` starts at Coorlay commit `2575a9a0c3f08c5c7c815103ac573d12f68a2ff8`. The development application is `com.okavango.carplay.dev` (CarPlay Dev). Mario’s DiPlay-Geely-E01 commit `473fdc8b78b4104a0f8ee200765ae2b599d1cc7d` is the E01 reference. See [Coorlay’s LICENSE](../LICENSE) and [upstream notices](upstream/THIRD_PARTY_NOTICES.md).
+
+## Diagnostic APK
+
+Build the diagnostic APK from `:diagnostics`. The launcher checks Android API level, the display, connected USB devices and their interfaces, AVC decoder names, and JNI loading with an invalid USB file descriptor. USB refresh, per-device permission requests, and the code 12 open-and-close probe originate from buttons in the diagnostic activity. The probe checks that Android supplied a valid file descriptor, then closes it without claiming an interface or transferring USB data. The standalone diagnostic module has its own manifest and does not compile the CarPlay receiver, transport or vehicle integration classes. Boot and USB-attach launches are disabled. The pinned `:coolray43` application and `:legacy-core` remain in the checkout for regression coverage and future wired work.
+
+Use JDK 25, Gradle Wrapper 9.5.0, AGP 9.3.0, Android SDK Platform 37.0, Build Tools 37.0.0, and NDK `23.2.8568313`. Point `sdk.dir` in the ignored `local.properties` at the SDK. The APK targets API 22, requires API 22, and packages `armeabi-v7a` with APK Signature Scheme v1.
+
+The local build uses the ignored `build-inputs/signing/okavango-dev.keystore` and `signing.properties`, or the paths provided by `COORLAY_SIGNING_STORE_FILE` and `COORLAY_SIGNING_PROPERTIES`. Keep those files private. The original `com.CarPlay` package uses a separate application ID. Its installation status is recorded in the parked test findings below.
+
+```sh
+bash ./gradlew :legacy-core:testDebugUnitTest :coolray43:testDebugUnitTest \
+  :legacy-core:lintDebug :coolray43:lintDebug :diagnostics:lintDebug :diagnostics:assembleDebug
+```
+
+## Authorized wired build
+
+The pinned source needs an MFi accessory identity and uses it for authenticated wired negotiation. The APK development signing key serves a separate purpose. If the project has approved file-based material, set `COORLAY_AUTH_ASSETS_DIR` to its external directory, which must contain `offline-mfi/identity.pk8` and `offline-mfi/certificate.p7b`. `CoorlayBootstrap` validates the inputs at runtime and stages them in the app’s private storage. Approval must cover including that identity in this test APK. A signing provider that keeps its key off the device will require an adapter at the local authentication boundary. Apple covers vehicle-side USB CarPlay and authorized software authentication providers under the MFi Program. [Apple MFi FAQ](https://mfi.apple.com/faqs/)
+
+The future wired build requires `-PokavangoAuthorizedWired=true` and an explicit `-PokavangoWiredCurrentMilliAmps=<approved-value>`. Set the advertisement after confirming the port rating or measuring under an approved parked test. The iAP2 advertisement and the physical overcurrent limit are separate. Installation and launch require separate approval.
+
+## Parked wheel capture
+
+1. Verify the ADB transport and use `adb shell getevent -pl` to identify `rpc-keys` and the touchscreen. The event numbers can change across boots.
+2. Start a terminal-backed capture with `adb shell -tt getevent -lt`. Keep only `EV_KEY` lines. Cue Next and Previous as separate single presses, allow a few seconds between them, and note whether the stock radio changes. On this firmware `rpc-keys` was `/dev/input/event0`, and `Generic.kl` maps scans 163 and 165 to Android `MEDIA_NEXT` and `MEDIA_PREVIOUS`.
+3. Tap a blank screen area once as a control, then stop the host listener. Compare the wheel capture with key entries in Android’s `dumpsys input` recent queue. Read existing input or media logs only if needed.
+
+The live capture observed `BTN_TOUCH` down and up on `/dev/input/event2`. The physical Next and Previous tests gave no matching raw key or recent Android dispatch event. The owner observed the stock radio respond to Previous. Standard Android media delivery and physical dispatch through `rpc-keys` were not observed. `EcarxInputDispatcherService` advertises `android.content.IInputDispatcherService`, with no observed delivery for these presses.
+
+Activity Manager showed the running radio package `com.neusoft.shockwave.radio` bound to `com.neusoft.HardKeyAidlInterface` on `com.neusoft.optimus.wheeljack.popview/.filters.AppAidlService`. The media-control and Bluetooth-phone packages were also bound. The existing radio binding and observed response make the HardKey interface the leading candidate. Per-press callback delivery and access from the development app remain unverified. A later approved logger can check a focused window and an OEM callback independently. Record the source, action and repeat count for each press, and compare with stock radio behavior before adding CarPlay forwarding.
+
+## Instrument cluster interfaces on firmware SWVX11A0126H5173.00036
+
+Package manager and offline inspection of the stock IPKServer manifest and DEX established the following contracts. No cluster service was bound, started, or sent a transaction or broadcast.
+
+| Component | Static interface |
+| --- | --- |
+| `com.neusoft.shockwave.instrumentserver/com.ecarx.xui.adaptapi.diminteraction.MediaService` | Exported and resolves action `com.ecarx.xui.adaptapi.diminteraction.MediaService`. Its binder uses `com.ecarx.xui.adaptapi.diminteraction.IDimTransListener` with a callback of type `IDimListener`. The method signatures match Mario’s interface declarations. |
+| `com.neusoft.shockwave.instrumentserver/.specific.media.AlbumService` | Resolves action `com.neusoft.shockwave.instrumentserver.specific.media.AlbumService`. `onBind()` returns null. Its service lifecycle registers `com.neusoft.shockwave.audio.AlbumPathBroadcast` (extras `albumPath` string and `type` int) and `com.neusoft.shockwave.audio.AlbumShowBroadcast` (`isShow` boolean). It emits `com.neusoft.shockwave.audio.AlbumFinishBroadcast` with `isAlbumFinish` boolean. The stock implementation uses an Android secondary-display presentation and reads artwork from a path. |
+
+`IDimTransListener` exposes `updateMedia(int, String, String, String, String, int)`, `onSourceChanged(int)`, `onUpdate(int, int, String)`, `onAction(int, int)`, `onListChanged(int, int)`, `onRadioListChanged(int, int)`, `setHighLight(String, String, int)`, `setMode(int, int)`, `setMute(int)`, and `registerCallBack(IDimListener)`. Mario’s `XingruiInstrumentBridge.kt` calls `updateMedia` with title, album, artist, media path, and source type after its leading integer. Source types, normal-app access, path handling, and visible cluster behavior still need verification on the Okavango. Use the observed `MediaService` metadata path as the candidate for a later title/artist test. Album presentation needs its own validation.
+
+## Parked on-device diagnostics · 2026-12-05
+
+Tested the diagnostic APK built from `fbf731dd` on the verified E01 `VF12LQJ`, MT6735, firmware `SWVX11A0126H5173.00036`, Android API 22. The host ADB server had restarted. Reconnecting at the previous Wi-Fi endpoint restored the transport, and the firmware and device ID were checked before installation. The APK SHA-256 was `34acce191f0cdefaf4bc40fe29ba03b4342b560d1e250f585d0d9232f70e0564`. ADB performed a fresh install of `com.okavango.carplay.dev`, code 10, version `1.0.4-2-okavango-diagnostics`, UID 10059, primary ABI `armeabi-v7a`. The existing `com.CarPlay` was present before installation at version `1.0.4-2-debug`, code 10, with its own APK and data directories.
+
+| Check | Result |
+| --- | --- |
+| Startup and display | Both ADB launches of `OkavangoDiagnosticsActivity` returned `Status: ok`. The app drew at 1920 × 720 on API 22. The device reported activity render times of 558 ms and 934 ms. Its separate task-total figures were 31.761 s and 21.231 s. |
+| Runtime exceptions | The app-scoped Android logs contained zero crash-buffer entries, `AndroidRuntime` exceptions, or ANRs. A vendor crash-watcher notification coincided with the explicit diagnostic-only force-stop used to reread USB on startup. The replacement process launched successfully. |
+| USB JNI | The invalid-file-descriptor self-check passed before and after the phone was connected. Both diagnostic processes mapped `libcoorlay_legacy_usb.so` according to their process maps. The check validates loading and the expected `-EBADF` result. Live I/O and the other packaged native libraries were outside the diagnostic activity’s checks. |
+| USB before cable attach | The diagnostic app reported 0 Apple USB devices. Kernel USB inventory showed `04b8:0910` and the Linux USB root hub. The USB permission dump showed no device grant. |
+| USB after cable attach | The app reported 1 Apple USB device. Android USB Host State and kernel USB inventory agreed on `05ac:12a8`. The observed grant for `/dev/bus/usb/001/006` listed UID 10058, the UID of the original app according to the package removal log. The dump showed no grant for diagnostic UID 10059. The diagnostic app enumerates devices through `UsbManager` without requesting permission or opening the device. |
+| AVC | Android enumerated the MediaTek hardware decoder `OMX.MTK.VIDEO.DECODER.AVC` and software decoder `OMX.google.h264.decoder`. The firmware XML declares 64 × 64 through 1920 × 1088 and adaptive playback for the MediaTek decoder. Enumeration and the advertised range leave actual stream decoding and sustained performance unverified. |
+
+Selected head-unit logcat excerpts, with unrelated fields omitted:
+
+```text
+14:11:35.052 ActivityManager Start proc 9294:com.okavango.carplay.dev/u0a59
+14:11:35.587 am_activity_launch_time OkavangoDiagnosticsActivity 558 31761
+14:11:58.451 ActivityManager START USB_DEVICE_ATTACHED com.CarPlay/.coolray.CoolrayActivity
+14:12:01.571 ActivityManager START USB_DEVICE_ATTACHED com.CarPlay/.coolray.CoolrayActivity
+14:12:25.055 ActivityManager START UNINSTALL_PACKAGE package:com.CarPlay
+14:12:26.410 ActivityManager Force stopping com.CarPlay appid=10058 user=-1: uninstall pkg
+14:12:26.731 ActivityManager Force stopping com.CarPlay appid=10058 user=0: pkg removed
+14:12:47.839 ActivityManager Start proc 10289:com.okavango.carplay.dev/u0a59
+14:12:48.747 am_activity_launch_time OkavangoDiagnosticsActivity 934 21231
+```
+
+**Original package removal.** Connecting the phone invoked the existing Android USB route to `com.CarPlay` twice. The owner subsequently confirmed they intentionally uninstalled `com.CarPlay` to prevent those automatic launches and asked to end the uninstall investigation. Both `pm path com.CarPlay` and `pm list packages -u com.CarPlay` returned no entry afterward. The diagnostic ADB commands installed only the new package, started only its activity, and force-stopped only its own package during the refresh. No reinstall, restore, private-data read, or USB-default change was performed.
+
+**HardKey and cluster.** Activity Manager showed existing radio, media-control, and Bluetooth-phone bindings to the enabled, exported `com.neusoft.optimus.wheeljack.popview/.filters.AppAidlService`. The stock device manifest confirms the `com.neusoft.HardKeyAidlInterface` action. Offline inspection of the declared stock interfaces found the same `IRequestInterface`, `IEcarxkeyInterface`, and `requestEcarxkeyCallBack` strings used by the Coorlay adapter. This inspection establishes an interface match. Callback delivery, runtime access from a regular app, and button mapping remain unverified. No key was injected and no listener was registered. The documented cluster interfaces were left untouched.
+
+## Phase 2.1 · diagnostic changes and next tests
+
+The remaining uninstall investigation stopped on the owner’s instruction. Before that instruction, the host preserved the available main, system, events, radio and crash log buffers plus Package Manager state in a private capture under `/private/tmp/okavango-incident.bYxu2BBs`. The directory also records the unavailable kernel and security buffers. The pre-stop Package Manager snapshot showed only the owner profile, no `com.CarPlay` package entry, and no directories at the two checked standard private-data paths. A local file named `CarPlay.apk` was found in Downloads. Its version, signer and provenance were left unverified, and recovery was not attempted. If the owner later requests recovery, verify the original signed package before any installation and confirm separately whether an authorized data backup exists.
+
+### USB diagnostics and log export
+
+Open CarPlay Dev manually. Use **Refresh USB** before and after connecting the iPhone. Each device row reports its VID:PID, enumeration status, `UsbManager.hasPermission()`, and interface IDs, alternate settings, class, subclass, protocol and endpoint counts. Use the device’s **Request USB permission** button to invoke Android’s per-device grant prompt. Verify the result with the displayed `hasPermission()` value. The request grants access for this diagnostic session when accepted. It does not claim a USB-attach intent filter, set an automatic launch default, or open the phone. [Android USB host documentation](https://developer.android.com/develop/connectivity/usb/host)
+
+**Export log** writes the bounded app journal through the Android document picker. On firmware without the picker, it saves `okavango-diagnostics.txt` in the app’s private files for a later authorized `run-as` read. The app-scoped logcat tag is `OkavangoDiagnostics`. Entries omit USB serial numbers, device names and credentials. The diagnostic launcher uses the green CarPlay artwork already present in Mario’s E01 repository. The source artwork remains separately attributed under Mario’s upstream notices. [Artwork and notices](https://github.com/MarioZero99/DiPlay-Geely-E01/blob/473fdc8b78b4104a0f8ee200765ae2b599d1cc7d/docs/THIRD_PARTY_NOTICES.md)
+
+### Local MediaTek AVC test
+
+**Run local AVC test** opens a bundled 1920 × 720, 30 fps, 60-frame H.264 Constrained Baseline Level 4.0 clip with no audio. The clip is generated from FFmpeg’s `testsrc2` pattern. With the car parked and the phone unplugged, open the test once and record whether `OMX.MTK.VIDEO.DECODER.AVC` reaches end-of-stream, releases 60 frames to the Surface, and reports elapsed time. The test selects the MediaTek decoder by name and reports vendor configuration, runtime, timeout, and frame-count errors. The stock MediaTek declaration advertises this frame size and adaptive playback. The result measures one local AVC decode path. CarPlay stream handling, display frame pacing, and long-session stability require separate tests. [Android MediaCodec reference](https://developer.android.com/reference/android/media/MediaCodec)
+
+### Parked steering callback test for later approval
+
+Coorlay’s `OemHardKeys.kt` names the action, `IRequestInterface` and `IEcarxkeyInterface` descriptors observed on the Okavango. Its adapter uses request and unregister transactions 10 and 11 and expects callback transaction 1 with a key code and action. The stock component and descriptor strings were verified in the previous phase. Transaction behavior, regular-app access and Okavango button-code mapping remain unverified. Coorlay’s candidate previous and next codes are `0x108` and `0x109`.
+
+For a later approved build, register a temporary logging listener from a foreground activity using the explicit stock component and verify its binder descriptor. Record only timestamp, code and action. While parked, have the owner press **Next**, then **Previous**, with a pause between them. Compare the callback log with standard input events and verify the radio still handles each press. Release the listener when the screen closes or the activity stops. Keep forwarding, key injection and cluster commands disabled. End the test if stock controls behave differently.
+
+### Coexistence and future USB/NCM gate
+
+Keep `com.okavango.carplay.dev` separate from any restored `com.CarPlay`. The diagnostic build has no attach receiver and claims no default. If the owner later restores the original app and its stock USB default, that default may still open it when the phone is plugged in. A later parked coexistence test should check the current owner and request a diagnostic grant only by button. Run one transport owner at a time using an owner-approved procedure, and verify the original app’s launch and configuration afterward.
+
+Coorlay’s pinned wired path identifies the Apple device, asks Android for USB access, reads the configuration descriptors, selects the phone configuration with the required control and CDC-NCM interfaces, and handles re-enumeration. Permission and device identity must be checked again after re-enumeration. Later tests must validate interface selection, exclusion of another owner, NCM startup, disconnect cleanup and recovery before adding steering integration. This build only observes descriptors and permission state and sends no USB control requests. Authenticated transport still requires authorized MFi input and a verified Okavango current advertisement. No current value has been selected or changed.
+
+### Host verification
+
+The new APK is `diagnostics/build/outputs/apk/debug/diagnostics-debug.apk`, version `1.0.4-2-okavango-diagnostics.2`, code 11. It retains the development signing certificate used for code 10. APK inspection confirmed API 22 minimum and target, APK v1 signing, an ARMv7 JNI library, the green launcher icon, and the uncompressed AVC sample. The manifest contains no requested permissions, boot or USB-attach handlers, or service declarations. The DEX scan found none of the legacy CarPlay controller, vehicle integration, shell execution, or package removal and disable entry points.
+
+Both host unit suites were rerun. All 389 legacy-core and 75 Coolray tests passed. Lint completed with zero errors across the three modules and four warnings in the new diagnostic module. FFmpeg decoded the bundled test clip successfully on the host. The approved follow-up for this APK is recorded below.
+
+## Code 11 parked validation · 2026-12-05
+
+ADB verified E01 `VF12LQJ`, firmware `SWVX11A0126H5173.00036`, API 22. The signed code 11 APK, SHA-256 `bf5474231f19ac17b3250b6bceb335b911f1a67188ccfa4159b19af980b6b14d`, updated only the existing CarPlay Dev installation. Package Manager reported `com.okavango.carplay.dev`, UID 10059 and `armeabi-v7a`. The stock launcher showed the green CarPlay Dev icon.
+
+| Check | Result |
+| --- | --- |
+| Enumeration and refresh | Connected `05ac:12a8` → manual refresh after unplug showed zero devices → manual refresh after reconnect showed one Apple device. The fresh connection was `/dev/bus/usb/001/007`, high speed at 480 Mb/s, active configuration 1 of four. |
+| Permission | `hasPermission()` returned true on initial enumeration and on the fresh connection. The system USB table displayed a grant for UID 10059 on the fresh node. The code 11 UI offers a request only while permission is false, so Android presented neither a grant nor a denial prompt in this run. USB defaults and app data were left in place. |
+| Open, close, and wheel | Code 11 exposes enumeration and permission only. Live USB open and close remain unverified. The conditional passive HardKey callback test was deferred, and no callback was registered or wheel event injected. |
+| Decoder initialization | With the phone unplugged, `OMX.MTK.VIDEO.DECODER.AVC` reached Executing, negotiated visible 1920 × 720 with stride 1920 and vendor slice height 736, and completed EOS. Vendor queries and setters logged OMX `BadParameter (0x80001005)` during setup. The decoder continued and the diagnostic reported success. |
+| Frames and performance | Code 11 submitted all 60 decoded frames to the Surface in 1,861 ms including codec configuration and start. SurfaceFlinger recorded 60 distinct present timestamps for that app layer, with 1,906 ms between first and last, a median gap of 34.04 ms and a maximum gap of 68.08 ms. Zero frames were missing in this short run. The longest interval shows that display pacing was uneven. |
+| Scaling | The hardware composer mapped the 1920 × 720 crop to the 1920 × 609 video area, with the status line and navigation chrome outside it. The preview used a vertical scale of about 0.85. Code 12 adds aspect-fit layout while keeping the decoder Surface at 1920 × 720. |
+| Log export | The E01 could not handle the Android document picker action. The private-file fallback succeeded. Reading the file as CarPlay Dev verified 52 lines and 4,749 bytes, including both USB transitions and the AVC result. Host evidence is in the private directory `/private/tmp/okavango-parked-v11.Py0kTNac`. |
+
+The prior removal of the original app is closed on the owner’s instruction. No recovery was attempted. Wireless CarPlay and all active cluster integration remain disabled.
+
+## Wired transport preparation
+
+Keep Coorlay’s pinned implementation as the starting point. The next build compiles the wired source with `-PokavangoAuthorizedWired=false`. The APK is for host verification until the requirements below are met. The future wired variant has version code 13 to follow the staged code 12 diagnostic update. The authenticated switch, accessory inputs, current advertisement, and installation each remain gated.
+
+| Component | Okavango plan |
+| --- | --- |
+| USB host and iAP2 | Reuse `LegacyIphoneUsbHost.kt`, `LegacyUsbConfigurationSelector.kt`, `LegacyCarPlayController.kt`, `Iap2UsbMuxHost.kt` and `Iap2WiredControlClient.kt`. Code 12 first checks open and close using Android’s host API, without USB I/O. For the authorized session, validate the pinned descriptor selection and reacquire permission after phone re-enumeration. Fail and record interface ownership on a busy port before considering any kernel-driver detach fallback. |
+| NCM networking | Reuse `LegacyNcmControlSetup.kt`, `LegacyNcmUsbBridge.kt`, `LegacyIpv6NcmBridge.kt`, `Ntb16Codec.kt` and `LegacyCarPlayVpnService.kt`. Test VPN consent on API 22, NCM data alternate and bulk endpoints, and teardown after detach or a failed session. |
+| Video and touch | Reuse `CarPlayMediaEngine.kt`, `LegacyMediaSink.kt`, `CarPlayTouchMapper.kt` and `CarPlayResolution.kt`. The Okavango activity now prefers the verified `OMX.MTK.VIDEO.DECODER.AVC`; the pinned backend’s fallbacks remain. Test the negotiated H.264 stream, fitted viewport, touch corners and navigation-strip exclusion. Preserve source crop separately from the MediaTek buffer stride and slice height. |
+| Audio | Reuse the pinned PCM/legacy `AudioTrack` and microphone paths on API 22. Check media, prompts, Siri and calls, gain and focus isolation, and restoration of stock audio after disconnect. Leave the Coolray-specific Bluetooth, cluster and steering hooks disabled. |
+
+**Authentication.** The pinned local path expects an authorized, matching P-256 EC private key in PKCS#8 and one X.509 accessory certificate in `certificate.p7b`, each non-empty and at most 16 KiB. Coorlay checks the key/certificate pair and implements the MFi v3 challenge interface. The certificate and signing capability must be authorized for this project and accepted by the test iPhone. An approved hosted or hardware signer would need an adapter to the existing authenticator boundary in place of the file-based bootstrap. Keep the APK signing keystore and accessory identity separate. No MFi input was provisioned.
+
+**USB hardware.** Use the confirmed data port and cable. Verify a valid Android USB handle and stable High-Speed enumeration first. Fresh Android descriptors showed four configurations and active ID 1 with a still-image interface. Configuration 4 in that snapshot listed vendor-specific interfaces and alternate settings. A separate initial read reported NCM-class control and data interfaces. The final post-transition USBMUX and CDC-NCM configuration and paired bulk endpoints must be verified on the same live enumeration. Keep descriptor selection automatic for the first authorized test. Obtain the Okavango port’s approved continuous-current and protection limits or approved measurements that cover attachment and re-enumeration on this cable and iPhone. USB link speed and configuration descriptors do not establish the supply’s safe current. Neither build changed the iAP2 current advertisement.
+
+Next approved installation should be the code 12 diagnostic APK. Exercise its open-and-close button after verifying `hasPermission()`, recheck aspect-fit and frame statistics, and collect a permission-denial result only if Android offers a real prompt under an approved test setup. Authenticate and bind the passive wheel logger only in their separately approved parked stages.
+
+Both host builds succeeded and all 464 regression tests passed. Android lint reported zero errors. The code 12 APK at `diagnostics/build/outputs/apk/debug/diagnostics-debug.apk` has SHA-256 `8387180861051b2265888a2ffe43d8954a438727b2389f958b191a4f1d04593f`. It verifies for API 22 APK v1 signing, packages ARMv7, and its APK contains the open-and-close probe but no USB transfer or interface claim methods. The host transport APK at `coolray43/build/outputs/apk/debug/coolray43-debug.apk` has the wired switch off, VPN service disabled, and no credential assets. Host checks separately confirmed the future wired switch refuses missing authentication and a missing current setting. Neither staged APK was installed in this test.
+
+## Code 12 parked validation · 2026-12-05
+
+Code 12 was installed successfully over the verified Wi-Fi ADB endpoint as
+`com.okavango.carplay.dev`, version `1.0.4-2-okavango-diagnostics.3`, code 12.
+The standalone diagnostic module remains the only code 12 component on the
+device. Wired transport, Wireless CarPlay, active instrument cluster integration,
+HardKey forwarding, and key injection remain disabled.
+
+| Check | Result |
+| --- | --- |
+| USB open and close | Passed with iPhone `05ac:12a8`. Android returned a valid USB connection file descriptor and the probe closed it immediately. The probe does not claim an interface and does not issue control or bulk transfers. |
+| Permission persistence | Passed after a complete cable disconnect and reconnect. `UsbManager.hasPermission()` remained true for UID 10059 and Android enumerated one Apple device in the fresh connection. |
+| USB configuration discovery | Passed as a diagnostic enumeration. The live phone exposed four configurations. Configurations 1 and 3 contained iAP/USBMUX vendor-interface patterns; configuration 4 contained iAP/USBMUX and CDC-NCM-style interface patterns. The upstream active-selection logic must still validate the post-enumeration configuration and bulk endpoint pair in the wired build. |
+| Aspect-fit scaling | Passed at display `1920 × 720`. The code 12 preview measures a `1920 × 720` source Surface and fits it inside the 1920 × 609 preview area using an exact `8:3` aspect ratio. The source is not vertically compressed. |
+| MediaTek hardware decode | Repeat passed with `OMX.MTK.VIDEO.DECODER.AVC`. The local 1920 × 720 H.264 fixture decoded and released all 60 frames to the Surface in 1,940 ms. |
+
+The passive Neusoft HardKey callback test was not added to code 12. Code 12
+contains no callback registration. Running that test would require a separately
+approved diagnostic build or a temporary in-app code path and was therefore
+deferred rather than bundled by assumption. No key callback was registered,
+no press was injected, and no cluster or steering integration was activated.
+This completes the standalone code 12 diagnostic phase: no additional diagnostic
+build is required.
+
+## Wired Coorlay reuse map
+
+The Okavango wired build must start from Coorlay's existing pinned implementation
+rather than reconstructing the transport.
+
+| Upstream component | Reuse status | Okavango-specific action |
+| --- | --- | --- |
+| `LegacyIphoneUsbHost.kt`, `LegacyUsbConfigurationSelector.kt`, `LegacyUsbDescriptorReader.kt` | Reuse unchanged initially | Re-run against the actual post-connect/re-enumeration descriptors; add a fail-closed owner check before any interface claim or detach attempt. |
+| `Iap2UsbMuxHost.kt`, `Iap2IdentificationClient.kt`, `Iap2WiredControlClient.kt`, `LockdownPairingClient.kt`, `LockdownPlistChannel.kt` | Reuse unchanged initially | Keep the existing protocol framing and pairing flow; adapt only if live iPhone re-enumeration exposes an Okavango-specific timing or descriptor mismatch. |
+| `LegacyNcmControlSetup.kt`, `LegacyNcmUsbBridge.kt`, `LegacyIpv6NcmBridge.kt`, `Ntb16Codec.kt`, `LegacyCarPlayVpnService.kt` | Reuse unchanged initially | Verify the final CDC-NCM control/data alternate, bulk endpoints, IPv6 interface, VPN consent, and teardown on disconnect. |
+| `CarPlayMediaEngine.kt`, `LegacyMediaSink.kt`, `CarPlayTouchMapper.kt`, `CarPlayResolution.kt` | Reuse; minor Okavango layout action | Keep the upstream decoder and touch code. Preserve the verified MediaTek AVC preference, 1920 × 720 source, exact 8:3 aspect-fit, and the source-crop/MediaTek-stride separation. |
+| `OemHardKeys.kt` | Work unchanged only behind an explicit integration gate | Do not bind or forward until a separately approved passive callback test. It must remain disabled in the first wired build. |
+| `CoolrayActivity.kt` cluster/Bluetooth/soft-AP/wireless branches | Reuse build surface, but keep vehicle-specific branches disabled | `COOLRAY_INTEGRATION_ENABLED=false`, `WIRELESS_ENABLED=false`, and `AUTOMATIC_CONNECTION_ENABLED=false` are mandatory for the first wired build. |
+
+**API 22 fullscreen.** The existing Holo fullscreen/NoActionBar manifest and
+landscape configuration cover API 22, and code 12 observed the activity at
+`1920 × 720`. The application should keep `screenOrientation="landscape"` and
+use immersive flags where the pinned API 22 implementation is already supported;
+do not rely on API 30-only window APIs or change the display geometry. The first
+rendered session should be measured on the fitted 1920 × 609 content band and
+not expanded by stretching.
+
+**Authentication and USB hardware gates.** Coorlay's existing file-based MFi
+boundary requires an authorized matching P-256 accessory private key and
+certificate. The project may use approved project-owned MFi accessory
+authentication assets or an approved hardware/hosted signing adapter that
+implements the existing local authentication boundary. The APK signing key is not
+an MFi identity. No credential was added. USB safe current remains unknown:
+do not invent a milliampere rating or change the iAP2 advertisement until the
+Okavango port's approved continuous-current and protection specification or a
+measurement is available.
+
+**Remaining blockers before the first wired installation**
+
+1. Approved MFi accessory identity or approved signing-provider adapter.
+2. Verified approved current advertisement for the Okavango USB port.
+3. Live post-reenumeration USBMUX and CDC-NCM descriptor/endpoint pair.
+4. VPN consent and disconnect/recovery behavior on API 22.
+
+## Standalone diagnostic phase closure · 2026-12-05
+
+The standalone code 12 diagnostic phase is officially closed. Results are
+accepted on the verified E01 unit, and no additional standalone diagnostic APK
+is authorized. Future USB, AVC, VPN, USBMUX, NCM, and re-enumeration evidence
+belongs in the staged `:coolray43` wired transport build.
+
+## Phase 3 — Coorlay wired transport integration
+
+The upstream and Okavango wired implementations are source-compatible at the
+transport boundary. Reused unchanged: `LegacyIphoneUsbHost`,
+`LegacyUsbConfigurationSelector`, `LegacyUsbDescriptorReader`, `Iap2UsbMuxHost`,
+`Iap2WiredControlClient`, `LegacyNcmUsbBridge`, `LegacyIpv6NcmBridge`,
+`Ntb16Codec`, `LegacyCarPlayVpnService`, `LegacyMediaSink`,
+`AndroidMediaSink`, `CarPlayMediaEngine`, `CarPlayTouchMapper`, and the iAP2
+locking/framing code in `legacy-core` and `shared`.
+
+**MFi.** Upstream supports four authentication targets:
+
+| Target | Legitimate use | Okavango status |
+| --- | --- | --- |
+| `LOCAL` | Matching approved P-256 accessory private key plus an authorized X.509 accessory certificate staged as `offline-mfi/identity.pk8` and `offline-mfi/certificate.p7b` | Supported by the existing bootstrap, but no credential is provisioned |
+| `I2C` | Board-provided Linux `/dev/i2c-N` plus an authorized MFi coprocessor | Requires hardware verification on Okavango; no I2C node or coprocessor is assumed |
+| `USB_CH341` | Authorized CH341-attached MFi coprocessor, with deployment-owned VID/PID, reset GPIO, and I2C settings | Not selected: requires a physically verified coprocessor and matching approved identity |
+| `REMOTE` | Approved HTTPS signing service that returns an authorized certificate and challenge signature | Supported by the upstream HTTP client contract, but no server, certificate, or token is provisioned |
+
+The APK signing key is separate from the MFi accessory identity. The public
+Coorlay preview's experimental identities are not approved project credentials.
+No unauthorized identity, private key, server, or certificate is staged.
+
+**USB current.** Upstream defaults to 2400 mA and also supports a 1000 mA UI
+setting. That preference is transmitted in the iAP2 `PowerSourceUpdate`;
+it is a vehicle-advertised available-current claim, not an Android USB
+descriptor-derived measurement. The Okavango build now requires a deployment
+property instead of a preference, but currently remains blocked at build time
+from using a fabricated value. Installation will require `-PokavangoWiredCurrent`
+only after an approved port specification or measurement supplies the value.
+
+**USBNUX/CDC-NCM validation.** The staged wired build must retain the
+fail-closed sequence:
+
+1. Enumerate and verify the Apple VID/PID and Android USB permission.
+2. Request re-enumeration only after the active endpoint validation gate.
+3. Refresh the device configuration and verify USBMUX interface 0xff/0xfe/0x02
+   plus one bulk OUT and one bulk IN endpoint.
+4. Discover the CDC-NCM control interface and data interface/alternate setting,
+   then verify its paired bulk endpoints and status endpoint if present.
+5. Select configuration only if the target is not busy. Reject an
+   `usbfs` owner and reject unknown kernel-driver ownership instead of silently
+   claiming it. Kernel detach is permitted only by the existing
+   `LegacyUsbConfigurationSelector` after descriptor-backed ownership is checked.
+6. Verify `GET_CONFIGURATION` after selection and reacquire permission if a
+   physical or logical re-enumeration replaced the `UsbDevice`.
+7. Stop and close iAP2/NCM/VPN resources in one teardown path after detach.
+
+**VPN/API 22.** `VpnService.prepare` is used for consent, and the existing
+activity waits for system consent before starting the wired session. The
+`onRevoke` override now releases the tunnel, NCM bridge, listener, and sessions
+instead of leaving stale state behind. `onDestroy` remains a second teardown
+path. The code uses APIs available on API 22 and no API 30-only VPN behavior.
+Actual establish, TUN read/write, listener binding, revoke, disconnect, and
+reconnect behavior remain on-device wired-session gates.
+
+**Rendering/API 22.** The E01 fallback canvas is now `1920 × 720`, and the
+existing exact aspect-fit code preserves the 8:3 source. The API 22 fullscreen
+window flags remain in the transport activity. The verified
+`OMX.MTK.VIDEO.DECODER.AVC` preference is retained ahead of fallback decoders.
+Surface stride/slice-height handling stays in `LegacyMediaSink`; viewport fitting
+does not alter the decoder format or stretch the Surface.
+
+**Known compatibility status.** The actual transport is API-18 source-compatible
+and targets API 22. The remaining runtime issues are external and live:
+MFi backend/identity, verified USB current, actual re-enumerated endpoints,
+VPN establish/revoke, and USB configuration ownership. Wireless, HardKey,
+Bluetooth/OEM, and cluster branches remain compile-gated off.

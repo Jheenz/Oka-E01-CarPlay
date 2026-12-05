@@ -14,7 +14,7 @@ internal object CarPlayResolution {
             "base=$base video=$video reduced=$reduced limit=$MAX_WIDTH" + "x$MAX_HEIGHT fps=30"
     }
 
-    val FACTORY = Size(1920, 640)
+    val FACTORY = Size(1920, 720)
     // Do not request a 4K stream from the API-18 media backend. A decoder may still
     // need the reduced-load option; this is a request ceiling, not a capability claim.
     const val MAX_WIDTH = 1920
