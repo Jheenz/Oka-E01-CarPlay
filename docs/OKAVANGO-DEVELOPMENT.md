@@ -278,3 +278,147 @@ and targets API 22. The remaining runtime issues are external and live:
 MFi backend/identity, verified USB current, actual re-enumerated endpoints,
 VPN establish/revoke, and USB configuration ownership. Wireless, HardKey,
 Bluetooth/OEM, and cluster branches remain compile-gated off.
+
+## Phase 3 blocker investigation · 2026-12-05
+
+### MFi provenance and authorized authentication
+
+The local archive `mfi files 2.zip` was SHA-256
+`74b9b7a703f5b25f11c41af40cc88ed9444dda23167d34c1ff9da8a462892fe2`.
+Its relevant files are DER/PKCS data. A bounded format check using OpenSSL and
+the JDK confirmed:
+
+- `offline-mfi/identity.pk8` loads as a DER PKCS#8 P-256 EC private key.
+- `offline-mfi/certificate.p7b` loads as a DER PKCS#7 X.509 package containing
+  one Apple accessory certificate.
+- The private key and certificate public-key fingerprints match:
+  `663bc43b3e214bb42767ccb648c77d8cd2572806d88707d8eb2e686c653af68b`.
+- JDK `KeyFactory("EC")`, `PKCS8EncodedKeySpec`,
+  `Signature("NONEwithECDSA")`, and `CertificateFactory("X.509")` loaded the
+  pair, produced a 64-byte raw signature, and verified it successfully.
+
+The private key and certificate were not copied into the repository or build
+inputs, and no credential file was staged. The certificate/key were inspected
+only for format, P-256 identity, and key/certificate consistency.
+
+Upstream evidence is explicit:
+
+- [Coorlay README](https://github.com/otnep/coorlay/blob/main/README.en.md)
+  says the build requires external `identity.pk8` and `certificate.p7b`.
+- Coorlay's build input documentation says it uses experimental data from
+  DiPlay and warns that those keys are not Apple-issued project credentials.
+- [DiPlay public preview documentation](https://github.com/shihabal3amri/DiPlay/blob/v0.2.8/README.md)
+  says its preview recovered an experimental identity from public Carlinkit
+  firmware, that the private key is extractable, and that compatibility is
+  unresolved.
+- [DiPlay third-party notices](https://github.com/shihabal3amri/DiPlay/blob/v0.2.8/docs/THIRD_PARTY_NOTICES.md)
+  says the public-preview accessory identity is not a newly Apple-issued
+  identity for DiPlay.
+- [Coorlay source](https://github.com/otnep/coorlay)
+  contains no official Apple provisioning workflow or publicly supported
+  authentication service endpoint for an Okavango identity.
+- [xcertplay upstream documentation](https://github.com/shilapi/xcertplay)
+  describes CH341, Linux I2C, and remote-MFi research options. It says its
+  remote client can use BAA and that only BAA authentication is currently
+  tested. It does not authorize any third-party identity or provide an
+  Apple-authorized signing service for this project.
+
+Therefore the archive is a public/third-party experimental identity, not
+evidence of project authorization. It must not be embedded or used in a
+transport test. Upstream's working Coolray build used the external local
+identity assets at build time; it does not obtain credentials from source
+control. The valid external options remain an Apple-authorized project-owned
+MFi identity, an authorized hardware MFi coprocessor, or an explicitly
+authorized remote/BAA signing provider.
+
+The Okavango device currently exposes `/dev/i2c-0` through `/dev/i2c-3`, but
+there is no verified MFi coprocessor on those nodes and no vendor authentication
+package was found. Android USB inventory did not identify a CH341 device.
+Probing I2C addresses or binding to a vendor interface would require a separate
+hardware safety decision and was not performed.
+
+`LocalMfiAuthenticationClient`, `MfiRuntime`, `COORLAY_AUTH_ASSETS_DIR`, and
+the remote MFi client dependencies are source-present. The external dependency
+is the actual identity/certificate, coprocessor, or authorized remote service.
+The source also includes Bouncy Castle and Conscrypt 2.5.2. Coorlay calls
+`NONEwithECDSA` locally, while its `LegacyUsbTls` installs a bundled Conscrypt
+provider for Lockdown TLS. The archive pair is compatible in host JDK checks;
+an actual API 22 Android provider check requires the integrated transport
+build's `LocalMfiProbe` or equivalent, without starting CarPlay.
+
+### USB current
+
+Upstream `CarPlayRuntimeConfig.availableCurrentMilliAmps` defaults to 2400 mA.
+The Coolray UI offers 1000 mA and 2400 mA choices. After identification and
+MFi authentication, `Iap2WiredControlClient` always sends iAP2
+`PowerSourceUpdate(availableCurrentMilliAmps, charging=true)`. It does not
+advertise a custom current outside this iAP2 message.
+
+The source has no upstream-supported "omit PowerSourceUpdate" path. The config
+allows integer values from 0 through 65535, but downstream protocol and
+hardware acceptance are not proven. A 0 or 2400 value must not be inferred from
+USB Hi-Speed enumeration or omitted as a guessed rating. The shortest safe path
+is to retain a gated build-time value and set it only from the approved
+Okavango port specification or measured supply limit.
+
+The public Coorlay source does not prove whether 1000 mA or 2400 mA is mandatory
+for iPhone session establishment. The field is sent in every upstream wired
+bring-up, so its omission requires an upstream compatibility change and a live
+test; it is not yet established as removable for session success.
+
+### USBMUX and CDC-NCM testability
+
+The following endpoint checks are independent of MFi and can be performed
+after an approved integrated transport build is installed:
+
+1. Enumerate and confirm `05ac` and Android USB permission.
+2. Refresh descriptors and record USBMUX/NCM classes, alternates, and endpoints.
+3. Confirm USBMUX has one bulk OUT and one bulk IN endpoint.
+4. Confirm CDC-NCM control/data interfaces, the data alternate setting, paired
+   bulk endpoints, and status endpoint if present.
+5. Exercise configuration selection only as a descriptor-validated change.
+   Reject unknown or `usbfs` interface ownership rather than detaching blindly.
+6. Issue re-enumeration, wait for a replacement `UsbDevice`, reacquire Android
+   permission, refresh descriptors again, and verify the final configuration.
+
+The code 12 open/close result and permission-persistence result are reusable
+preconditions. No standalone diagnostic APK is required.
+
+### VPN testability
+
+API 22 VPN consent and establishment are independent of MFi in the transport
+code. `VpnService.prepare` can be exercised before iAP2 authentication.
+An integrated-build test can verify:
+
+- first consent, already-granted consent, and denial;
+- `establish()`, TUN interface/address/MTU, NCM bridge start, and listener bind;
+- normal stock network behavior while VPN is attached;
+- `detach()`, `onDestroy()`, and `onRevoke()` teardown;
+- disconnect/reconnect and failed-establish recovery.
+
+The existing `onRevoke` implementation releases the listener, bridge, tunnel,
+and active sessions. It remains appropriate for API 22 and was preserved.
+
+### First-session go/no-go
+
+No-go for installing or activating authenticated wired transport now:
+
+- External MFi authorization is unresolved.
+- No verified Okavango USB current rating or measurement exists.
+- Live post-reenumeration USBMUX/CDC-NCM endpoints are unverified.
+- Live VPN establish/revoke behavior is unverified.
+
+The shortest legitimate sequence once those prerequisites are approved is:
+
+1. Build one staged transport APK with wired enabled, wireless and cluster
+   integration off, and only approved MFi/current inputs.
+2. Verify VPN consent and USB descriptor selection independently on the parked
+   vehicle.
+3. Establish USBMUX, NCM, and MFi/iAP2 in the existing upstream sequence.
+4. Negotiate the existing 1920 × 720 display, MediaTek AVC decoder, and touch
+   implementation.
+5. Test disconnect/recovery before enabling any optional OEM integration.
+
+No software rewrite is indicated by the current evidence. The remaining
+blockers are external authorization/hardware/current specifications plus
+on-device runtime validation.
