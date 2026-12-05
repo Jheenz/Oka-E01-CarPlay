@@ -16,11 +16,12 @@ val syncLegacyTests by tasks.registering(Sync::class) {
 extensions.configure<com.android.build.api.dsl.LibraryExtension> {
     namespace = "com.coorlay.legacy.core"
     compileSdk = 37
+    buildToolsVersion = "37.0.0"
     ndkVersion = "23.2.8568313"
     defaultConfig {
         minSdk = 18
         multiDexEnabled = true
-        ndk { abiFilters += listOf("armeabi-v7a", "x86", "x86_64") }
+        ndk { abiFilters += "armeabi-v7a" }
         externalNativeBuild { ndkBuild { arguments += "APP_PLATFORM=android-18" } }
     }
     externalNativeBuild { ndkBuild { path = file("src/main/jni/Android.mk") } }
