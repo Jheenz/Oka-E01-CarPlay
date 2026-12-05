@@ -422,3 +422,89 @@ The shortest legitimate sequence once those prerequisites are approved is:
 No software rewrite is indicated by the current evidence. The remaining
 blockers are external authorization/hardware/current specifications plus
 on-device runtime validation.
+
+## Phase 3B — integrated transport validation · prepared 2026-12-05
+
+The existing `:coolray43` application now has a build-gated transport
+validation mode. Build it with
+`-PokavangoPhase3bValidation=true` and without `okavangoAuthorizedWired=true`.
+It is not an authenticated CarPlay build:
+
+- `WIRED_ENABLED=false`
+- `WIRELESS_ENABLED=false`
+- `COOLRAY_INTEGRATION_ENABLED=false`
+- `AUTOMATIC_CONNECTION_ENABLED=false`
+- No MFi identity assets are staged.
+- `WIRED_CURRENT_MILLIAMPS=0`
+- No iAP2 `PowerSourceUpdate` is sent.
+- The green Coorlay/Okavango launcher and MediaTek 1920 × 720 rendering remain.
+
+Settings → Diagnostics exposes four explicit Phase 3B actions:
+
+| Probe | Behavior and safety boundary |
+| --- | --- |
+| Validate USB and NCM | Refreshes descriptors, opens and closes a USBMUX pipe, discovers/configures the NCM control/data path, and closes every owned resource. It does not run iAP2 identification, MFi, VPN attachment, or `PowerSourceUpdate`. |
+| Request re-enumeration | Calls only Coorlay's existing C0/52 transition and waits for an owner-approved descriptor refresh. It is separate from authenticated bring-up and sends no custom current. |
+| Validate VPN | Requests normal Android consent and establishes an isolated TUN with one `fe80::/64` address/route. It closes the TUN immediately and does not start NCM or the AirPlay listener. |
+| Validate P-256 crypto | Generates disposable P-256 PKCS#8/private-key and X.509 data in app cache, then exercises the production `LocalMfiAuthenticationClient` and `NONEwithECDSA`. It uses no public archive identity. |
+
+The synthetic crypto probe reports PKCS#8 size, certificate count, 64-byte
+raw-signature size, changed-challenge rejection, and JCA provider names.
+The implementation has an API-18-compatible app-cache directory and is covered
+by a focused unit test.
+
+Prepared APK: `coolray43/build/outputs/apk/debug/coolray43-debug.apk`
+
+Prepared APK SHA-256:
+`795ff380c160f997fd5ad5c26276b978a761bd7e451f3a4604df5b0cd1abac3f`
+
+The compatibility-fix rebuild for live vendor-NCM descriptors has final APK
+SHA-256:
+`1be763811f3f95c63b6c708104ac8e660cc2ba8557d4a15a585b82b414665632`.
+
+Host verification passed:
+
+- Coolray43 unit tests
+- Legacy-core unit tests
+- Coolray43 lint
+- Legacy-core lint
+- Diagnostics lint
+
+Go/no-go for parked on-device testing:
+
+- **Go** for USB descriptor, USBMUX open/close, NCM open/close,
+  re-enumeration, isolated VPN establish/teardown, and synthetic crypto.
+- **No-go** for installation until vehicle-owner approval is received.
+- **No-go** for authenticated wired CarPlay until authorized MFi inputs and
+  verified Okavango USB current/port specifications are available.
+
+### Phase 3B parked on-device results · 2026-12-05
+
+Code 14 was approved by the vehicle owner and installed without authenticated
+CarPlay, wireless CarPlay, cluster integration, or HardKey forwarding.
+
+| Probe | Result |
+| --- | --- |
+| Synthetic P-256 crypto | Passed. The E01 reported a 138-byte PKCS#8 key, 322-byte certificate, one certificate, P-256, 64-byte `NONEwithECDSA`, changed-challenge rejection, and providers `AndroidOpenSSL+BC`. |
+| USB/NCM descriptor discovery | Passed. The iPhone `05ac:12a8` exposed four configurations and permission remained granted. Configuration 4 was selected and `GET_CONFIGURATION` confirmed 4. |
+| USBMUX | Passed. Configuration 4 USBMUX opened and closed; no iAP2 authentication or `PowerSourceUpdate` ran. |
+| Vendor-NCM compatibility | Passed. The live vendor interface `0xff/0xfd/0x01` alternate 2 exposed bulk IN `0x86` and bulk OUT `0x05`. Alternate 2 opened and closed cleanly; no status endpoint was present. |
+| Re-enumeration | Passed as a transition request. The iPhone accepted `c0/52`, index 4, with one transferred byte and response zero. |
+| Post-re-enumeration reconnect | Passed. The complete cable cycle restored one Apple device with permission; configuration 4, USBMUX, NCM alternate 2, and endpoint cleanup repeated successfully. |
+| VPN consent and establish | Passed. Android displayed the normal VPN consent dialog, the probe established TUN fd 52 with the isolated `fe80::/64` route, closed immediately, and left no active VPN/TUN. |
+| Network restoration | Passed. Wi-Fi stayed connected on `wlan0` with the normal Internet and non-VPN network state after the VPN probe. |
+
+The USB test discovered a real compatibility issue: the E01 iPhone currently
+uses vendor interface `255/253/1` for the data path rather than standard
+CDC-NCM `2/13` + `10`. Coorlay's descriptor selection now accepts vendor
+alternate 2 only when it contains paired bulk IN/OUT endpoints, while standard
+CDC-NCM remains preferred. This change passed the legacy and Coolray unit suites
+and lint.
+
+The first independent blocker set is now resolved: USB descriptor and endpoint
+handling, re-enumeration, API 22 VPN, and on-device P-256 cryptographic
+compatibility are all validated. Remaining external blockers are:
+
+- authorized MFi accessory identity or approved signer/coprocessor;
+- approved Okavango USB-port continuous-current specification or measurement;
+- a final live iAP2 MFi/control session once those external prerequisites exist.

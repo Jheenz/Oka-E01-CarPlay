@@ -62,9 +62,13 @@ object LegacyUsbDescriptors {
         if (configurationId != null) return configs.firstOrNull {
             it.id == configurationId && mux(it) != null && ncm(it) != null
         }
-        return configs.firstOrNull { mux(it) != null && ncm(it) != null && it.interfaces.any { i ->
+        val standard = configs.firstOrNull { mux(it) != null && ncm(it) != null &&
+            ncm(it)?.control?.interfaceClass == 2 &&
+            it.interfaces.any { i ->
             i.interfaceClass == 255 && i.interfaceSubclass == 253 && i.interfaceProtocol == 1
-        } } ?: configs.firstOrNull { mux(it) != null && ncm(it) != null }
+        } }
+        if (standard != null) return standard
+        return configs.firstOrNull { mux(it) != null && ncm(it) != null }
     }
 
     fun mux(config: LegacyUsbConfiguration): LegacyUsbInterface? = config.interfaces.firstOrNull {
@@ -83,6 +87,38 @@ object LegacyUsbDescriptors {
                 data.endpoints.first { it.direction == 128 && it.type == 2 },
                 data.endpoints.first { it.direction == 0 && it.type == 2 })
             if (status != null) return result
+        }
+        // Some iPhone re-enumerations expose NCM through one vendor interface
+        // (255/253/1) rather than CDC-NCM class 2/13 + class 10. Require a
+        // nonzero bulk IN/OUT pair and select the highest matching alternate.
+        val vendorData = config.interfaces
+            .filter { it.interfaceClass == 255 && it.interfaceSubclass == 253 && it.interfaceProtocol == 1 }
+            .flatMap { interfaceAlternates ->
+                config.interfaces.filter { candidate ->
+                    candidate.id == interfaceAlternates.id &&
+                        candidate.alternateSetting >= 2 &&
+                        candidate.interfaceClass == 255 &&
+                        candidate.interfaceSubclass == 253 &&
+                        candidate.interfaceProtocol == 1 &&
+                        candidate.endpoints.any { ep -> ep.direction == 128 && ep.type == 2 } &&
+                        candidate.endpoints.any { ep -> ep.direction == 0 && ep.type == 2 }
+                }
+            }
+            .distinctBy { it.alternateSetting }
+            .sortedByDescending { it.alternateSetting }
+            .firstOrNull()
+        if (vendorData != null) {
+            val control = config.interfaces.firstOrNull {
+                it.id == vendorData.id && it.alternateSetting == 0
+            } ?: vendorData
+            val status = null
+            return NcmFunctionDiscovery.NcmFunction(
+                control,
+                vendorData,
+                status,
+                vendorData.endpoints.first { ep -> ep.direction == 128 && ep.type == 2 },
+                vendorData.endpoints.first { ep -> ep.direction == 0 && ep.type == 2 },
+            )
         }
         return null // CarPlay uses the NCM function with a notification endpoint, not the auxiliary function.
     }

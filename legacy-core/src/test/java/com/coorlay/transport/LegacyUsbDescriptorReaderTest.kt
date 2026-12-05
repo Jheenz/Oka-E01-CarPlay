@@ -40,7 +40,8 @@ class LegacyUsbDescriptorReaderTest {
 
     @Test fun changedDescriptorsRevealCarPlayWithoutRequiringANewDeviceName() {
         val phone = Phone(fixture("dongle4.bin"))
-        assertNull(LegacyUsbDescriptors.choose(LegacyUsbDescriptorReader.read(phone::transfer)))
+        val dongle = LegacyUsbDescriptorReader.read(phone::transfer)
+        assertEquals(4, LegacyUsbDescriptors.choose(dongle)?.id)
         phone.configs = Phone.configurations(fixture("iphone6.bin"))
         val refreshed = LegacyUsbDescriptorReader.read(phone::transfer, 500, 2000)
         assertEquals(6, refreshed.size)

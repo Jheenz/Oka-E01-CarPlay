@@ -41,6 +41,29 @@ class CarPlayVpnService : VpnService() {
         data class Failed(val message: String) : AttachResult()
     }
 
+    sealed class ProbeResult {
+        data class Established(val fd: Int) : ProbeResult()
+        data class Failed(val message: String) : ProbeResult()
+    }
+
+    /** Isolated VPN/TUN probe: no NCM bridge, AirPlay listener or normal-route replacement. */
+    fun probeTun(): ProbeResult {
+        return try {
+            val probe = Builder()
+                .addAddress("fe80::3", LINK_PREFIX)
+                .addRoute("fe80::", LINK_PREFIX)
+                .setSession("coorlay Phase 3B VPN probe")
+                .setMtu(TUN_MTU)
+                .establish()
+                ?: throw IOException("VpnService.establish returned null")
+            val descriptor = probe.fd
+            probe.close()
+            ProbeResult.Established(descriptor)
+        } catch (error: Exception) {
+            ProbeResult.Failed(error.message ?: error.javaClass.simpleName)
+        }
+    }
+
     private data class AirPlayAttachment(
         val address: InetAddress,
         val config: AirPlayConfig,

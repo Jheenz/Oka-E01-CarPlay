@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins { id("com.android.application") }
 val wiredEnabled = providers.gradleProperty("okavangoAuthorizedWired").orNull == "true"
+val phase3bValidationEnabled = providers.gradleProperty("okavangoPhase3bValidation").orNull == "true"
 val authentication = if (wiredEnabled) {
     providers.environmentVariable("COORLAY_AUTH_ASSETS_DIR").orNull
         ?.let { file(it).canonicalFile }
@@ -36,8 +37,10 @@ android {
         minSdk = 22
         targetSdk = 22
         // Future wired updates must succeed the diagnostic package’s version code.
-        versionCode = if (wiredEnabled) 13 else 10
-        versionName = if (wiredEnabled) "1.0.4-2-okavango-dev" else "1.0.4-2-okavango-diagnostics"
+        versionCode = if (phase3bValidationEnabled) 14 else if (wiredEnabled) 13 else 12
+        versionName = if (phase3bValidationEnabled) "1.0.4-2-okavango-transport-validation"
+            else if (wiredEnabled) "1.0.4-2-okavango-dev"
+            else "1.0.4-2-okavango-diagnostics"
         multiDexEnabled = true
         // ClusterMediaTest's relay runs in the test package's own process, which loads only the main DEX.
         multiDexKeepProguard = file("multidex-test-keep.pro")
@@ -47,8 +50,10 @@ android {
         buildConfigField("boolean", "COOLRAY_INTEGRATION_ENABLED", "false")
         buildConfigField("boolean", "AUTOMATIC_CONNECTION_ENABLED", "false")
         buildConfigField("boolean", "WIRELESS_ENABLED", "false")
-        manifestPlaceholders["launcherActivity"] = if (wiredEnabled) ".CoolrayActivity" else ".OkavangoDiagnosticsActivity"
-        manifestPlaceholders["wiredEnabled"] = wiredEnabled.toString()
+        buildConfigField("boolean", "PHASE3B_VALIDATION_ENABLED", phase3bValidationEnabled.toString())
+        manifestPlaceholders["launcherActivity"] =
+            if (wiredEnabled || phase3bValidationEnabled) ".CoolrayActivity" else ".OkavangoDiagnosticsActivity"
+        manifestPlaceholders["wiredEnabled"] = (wiredEnabled || phase3bValidationEnabled).toString()
         testInstrumentationRunner = "com.coorlay.coolray.CoolrayTestRunner"
         ndk { abiFilters += "armeabi-v7a" }
     }

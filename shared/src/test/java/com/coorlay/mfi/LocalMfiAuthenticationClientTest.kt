@@ -107,4 +107,13 @@ class LocalMfiAuthenticationClientTest {
         assertFalse(first.readCertificate().all { it == 0.toByte() })
         assertEquals(64, second.signChallenge(ByteArray(32) { it.toByte() }).size)
     }
+
+    @Test fun syntheticProbeUsesTheProductionP256Client() {
+        val result = SyntheticMfiProbe.run()
+        assertTrue(result.pkcs8Bytes > 0)
+        assertTrue(result.certificateBytes > 0)
+        assertEquals(1, result.certificateCount)
+        assertEquals(64, result.rawSignatureBytes)
+        assertTrue(result.changedChallengeRejected)
+    }
 }
