@@ -1212,7 +1212,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     detailedTransportLogs = detailedLogs)
                 if (!wireless) log("USB configuration preference=${runtime.wiredUsbConfiguration ?: "auto"}; " +
                     "advertised current=${runtime.availableCurrentMilliAmps} mA", display = false)
-                val mediaSink = AndroidMediaSink(this, size.width, size.height, report = { log(it) },
+                val mediaSink = AndroidMediaSink(this, size.width, size.height,
+                    preferredDecoder = "OMX.MTK.VIDEO.DECODER.AVC", report = { log(it) },
                     onVideoActive = { runOnUiThread { if (generation == run && !destroyed) {
                         if (wireless && !videoActive) handler.postDelayed({ if (generation == run && !destroyed) bluetoothOffForCarPlay(run, 1) }, BT_OFF_DELAY_MS)
                         videoActive = true

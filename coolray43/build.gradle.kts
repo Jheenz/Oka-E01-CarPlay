@@ -35,7 +35,8 @@ android {
         applicationId = "com.okavango.carplay.dev"
         minSdk = 22
         targetSdk = 22
-        versionCode = 10
+        // Future wired updates must succeed the diagnostic package’s version code.
+        versionCode = if (wiredEnabled) 13 else 10
         versionName = if (wiredEnabled) "1.0.4-2-okavango-dev" else "1.0.4-2-okavango-diagnostics"
         multiDexEnabled = true
         // ClusterMediaTest's relay runs in the test package's own process, which loads only the main DEX.
