@@ -202,3 +202,79 @@ measurement is available.
 2. Verified approved current advertisement for the Okavango USB port.
 3. Live post-reenumeration USBMUX and CDC-NCM descriptor/endpoint pair.
 4. VPN consent and disconnect/recovery behavior on API 22.
+
+## Standalone diagnostic phase closure · 2026-12-05
+
+The standalone code 12 diagnostic phase is officially closed. Results are
+accepted on the verified E01 unit, and no additional standalone diagnostic APK
+is authorized. Future USB, AVC, VPN, USBMUX, NCM, and re-enumeration evidence
+belongs in the staged `:coolray43` wired transport build.
+
+## Phase 3 — Coorlay wired transport integration
+
+The upstream and Okavango wired implementations are source-compatible at the
+transport boundary. Reused unchanged: `LegacyIphoneUsbHost`,
+`LegacyUsbConfigurationSelector`, `LegacyUsbDescriptorReader`, `Iap2UsbMuxHost`,
+`Iap2WiredControlClient`, `LegacyNcmUsbBridge`, `LegacyIpv6NcmBridge`,
+`Ntb16Codec`, `LegacyCarPlayVpnService`, `LegacyMediaSink`,
+`AndroidMediaSink`, `CarPlayMediaEngine`, `CarPlayTouchMapper`, and the iAP2
+locking/framing code in `legacy-core` and `shared`.
+
+**MFi.** Upstream supports four authentication targets:
+
+| Target | Legitimate use | Okavango status |
+| --- | --- | --- |
+| `LOCAL` | Matching approved P-256 accessory private key plus an authorized X.509 accessory certificate staged as `offline-mfi/identity.pk8` and `offline-mfi/certificate.p7b` | Supported by the existing bootstrap, but no credential is provisioned |
+| `I2C` | Board-provided Linux `/dev/i2c-N` plus an authorized MFi coprocessor | Requires hardware verification on Okavango; no I2C node or coprocessor is assumed |
+| `USB_CH341` | Authorized CH341-attached MFi coprocessor, with deployment-owned VID/PID, reset GPIO, and I2C settings | Not selected: requires a physically verified coprocessor and matching approved identity |
+| `REMOTE` | Approved HTTPS signing service that returns an authorized certificate and challenge signature | Supported by the upstream HTTP client contract, but no server, certificate, or token is provisioned |
+
+The APK signing key is separate from the MFi accessory identity. The public
+Coorlay preview's experimental identities are not approved project credentials.
+No unauthorized identity, private key, server, or certificate is staged.
+
+**USB current.** Upstream defaults to 2400 mA and also supports a 1000 mA UI
+setting. That preference is transmitted in the iAP2 `PowerSourceUpdate`;
+it is a vehicle-advertised available-current claim, not an Android USB
+descriptor-derived measurement. The Okavango build now requires a deployment
+property instead of a preference, but currently remains blocked at build time
+from using a fabricated value. Installation will require `-PokavangoWiredCurrent`
+only after an approved port specification or measurement supplies the value.
+
+**USBNUX/CDC-NCM validation.** The staged wired build must retain the
+fail-closed sequence:
+
+1. Enumerate and verify the Apple VID/PID and Android USB permission.
+2. Request re-enumeration only after the active endpoint validation gate.
+3. Refresh the device configuration and verify USBMUX interface 0xff/0xfe/0x02
+   plus one bulk OUT and one bulk IN endpoint.
+4. Discover the CDC-NCM control interface and data interface/alternate setting,
+   then verify its paired bulk endpoints and status endpoint if present.
+5. Select configuration only if the target is not busy. Reject an
+   `usbfs` owner and reject unknown kernel-driver ownership instead of silently
+   claiming it. Kernel detach is permitted only by the existing
+   `LegacyUsbConfigurationSelector` after descriptor-backed ownership is checked.
+6. Verify `GET_CONFIGURATION` after selection and reacquire permission if a
+   physical or logical re-enumeration replaced the `UsbDevice`.
+7. Stop and close iAP2/NCM/VPN resources in one teardown path after detach.
+
+**VPN/API 22.** `VpnService.prepare` is used for consent, and the existing
+activity waits for system consent before starting the wired session. The
+`onRevoke` override now releases the tunnel, NCM bridge, listener, and sessions
+instead of leaving stale state behind. `onDestroy` remains a second teardown
+path. The code uses APIs available on API 22 and no API 30-only VPN behavior.
+Actual establish, TUN read/write, listener binding, revoke, disconnect, and
+reconnect behavior remain on-device wired-session gates.
+
+**Rendering/API 22.** The E01 fallback canvas is now `1920 × 720`, and the
+existing exact aspect-fit code preserves the 8:3 source. The API 22 fullscreen
+window flags remain in the transport activity. The verified
+`OMX.MTK.VIDEO.DECODER.AVC` preference is retained ahead of fallback decoders.
+Surface stride/slice-height handling stays in `LegacyMediaSink`; viewport fitting
+does not alter the decoder format or stretch the Surface.
+
+**Known compatibility status.** The actual transport is API-18 source-compatible
+and targets API 22. The remaining runtime issues are external and live:
+MFi backend/identity, verified USB current, actual re-enumerated endpoints,
+VPN establish/revoke, and USB configuration ownership. Wireless, HardKey,
+Bluetooth/OEM, and cluster branches remain compile-gated off.

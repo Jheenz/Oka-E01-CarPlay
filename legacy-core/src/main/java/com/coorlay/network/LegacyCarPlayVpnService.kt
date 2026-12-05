@@ -170,6 +170,11 @@ class CarPlayVpnService : VpnService() {
         super.onDestroy()
     }
 
+    override fun onRevoke() {
+        detach()
+        super.onRevoke()
+    }
+
     private fun startAirPlayServer(
         generation: Int,
         replacement: AirPlayAttachment,
