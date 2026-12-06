@@ -704,3 +704,55 @@ restoration. On firmware that exposes a usable Bluetooth transport, enable the
 factory hotspot and test initial pairing, iAP2 and Wi-Fi handoff, then automatic
 reconnection. Wireless session establishment remains unverified on the
 stock E01.
+
+### E01 Bluetooth transport investigation
+
+Read-only inspection and parked testing used firmware
+`SWVX11A0126H5173.00036` (API 22) and the existing integrated APK from
+`e4a0561`. The installed `gocsdk` SHA-256 was
+`5edf2271550e7b1ee862ecc06528d94325d18c2040994cf53476db85bee0a58f`.
+
+| Path | Evidence on this E01 |
+| --- | --- |
+| Nforetek `NfServiceSpp` | The factory APK binds `INfCommandSpp` to `GocsdkService.spp` (`CommandSppImp`). Readiness, callback registration and connect return false immediately. Send returns without executing an operation. These method bodies contain no permission check, readiness branch, or delegation. |
+| Neusoft `BtManagerService` | The separately exported factory phone service provides HFP and A2DP. Its `IBtPhoneManager.getSpp()` implementation returns null. Its Bluetooth setting delegates to `INfCommandBluetooth.setBtEnable`, which controls the GOC stack. |
+| Goodocom serial and native SPP | `gocsdk` is a running root-owned stock daemon. The Java SDK's `libserial_goc.so` exports serial-port JNI and calls termios. `/dev/goc_serial` resolves to a PTY. The daemon contains internal SPP code, but there was no `/dev/socket/goc_spp` or matching listener visible in `/proc/net/unix`, and no supported factory API was found for opening the iPhone iAP2 service UUID. The serial interface is shared with factory Bluetooth. |
+| MediaTek alternate stack | The optional `bluetooth.blueangel.so` imports `bt_session_connect`, `bt_session_write` and other `libbtsession` client functions. `libmtkbtextspp.so` exports MediaTek SPP client functions that depend on an initialized socket/peer. There was no active separate MediaTek Bluetooth service or socket visible. The library alone doesn't provide a radio connection. |
+| Android framework | Factory `com.android.bluetooth` is installed under `android.uid.bluetooth`. Its ODEX contains real `AdapterService.connectSocket` and `createSocketChannel` methods that call JNI with a service UUID. With the adapter off, `bluetooth_manager` had no bound adapter service and returned an all-zero address. System `BLUETOOTH_SETTINGS` resolved to the Neusoft settings app. Accepting the separate standard Android `REQUEST_ENABLE` prompt left the adapter at state 10, unbound, across the observation window. The GOC daemon stayed running. |
+
+The live firmware reports MT6735, Wi-Fi platform `CONSYS_MT6735` and
+`persist.mtk.wcn.combo.chipid=0x0321`. Linux sysfs identifies character device
+192:0 as `stpbt`, and `/proc/devices` identifies major 192 as
+`mtk_stp_BT_chrdev`. This firmware exposes the node as
+`/dev/goc_stpbt`, owned by `bluetooth:radio` with mode 0660.
+Ordinary Android Bluetooth app permissions grant `net_bt` and
+`net_bt_admin` groups rather than access to that device node. There was no
+canonical `/dev/stpbt` or Linux `hci0` interface visible.
+[MediaTek connectivity kernel reference](https://android.googlesource.com/kernel/mediatek/+/7a6102f048ce8f49ce86ffdb3cd291c3a3af5985%5E%21/)
+
+The E01's active factory host stack is Goodocom/Nforetek over MediaTek STP.
+The R621 reference uses Barrot/IVT and its MT6620 path. The E01 also ships
+a separate Bluedroid HAL that references `libbt-vendor.so`, which was absent
+from the inspected system and vendor library paths. The standard enable test
+did not establish which HAL initialization step failed.
+
+If a firmware-level effort is authorized later, the reusable parts of the
+R621 approach are the Android 5.1 HAL interface, staged verification of
+controller power and identity, and its backup and rollback methodology.
+The E01 would need a backend that supports its CONSYS/STP device and clearly
+owns the controller, plus a plan to retain factory HFP and A2DP. Extending
+the existing vendor stack through a supported RFCOMM endpoint would avoid
+moving factory profiles to a replacement stack. No app-accessible endpoint
+was found, so privileged firmware or vendor integration is the remaining
+route. Root access by itself would not supply a UUID-selectable RFCOMM channel.
+[R621 architecture](https://github.com/SP5FWX/geely-r621-carplay/blob/main/docs/architecture.md) ·
+[R621 Bluedroid integration](https://github.com/SP5FWX/geely-r621-carplay/blob/main/docs/bluedroid.md)
+
+In the parked wireless test, the installed APK displayed its Nforetek
+RFCOMM/iAP2 limitation and offered USB.
+The same APK then enumerated the iPhone over USB, received Android VPN
+consent, established the wired VPN/NCM path, and produced video through
+`OMX.MTK.VIDEO.DECODER.AVC`. The owner confirmed touch input and music
+playback through the head unit. The test used the existing signed APK
+(SHA-256 `a17d97401b22b3855b8d20317994b601311abc04d61ff44f135ae069f6bd53bc`).
+Only standard UI actions and read-only factory inspection were used.
