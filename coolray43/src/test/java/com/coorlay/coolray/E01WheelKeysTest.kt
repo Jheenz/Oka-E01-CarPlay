@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
 import com.coorlay.airplay.CarPlayMediaButton
+import com.coorlay.media.CarPlayCallState.Phase
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +73,55 @@ class E01WheelKeysTest {
     @ConscryptMode(ConscryptMode.Mode.OFF)
     @LooperMode(LooperMode.Mode.PAUSED)
     class E01MediaButtonsTest {
+        @Test fun phoneHoldDeclinesAt750msBeforeReleaseWithoutAnswering() {
+            var phase: Phase? = Phase.RINGING
+            val commands = mutableListOf<E01CallKeyHandler.Command>()
+            val key = E01CallKeyHandler(Handler(Looper.getMainLooper()), { phase }, { commands.add(it) })
+            val looper = shadowOf(Looper.getMainLooper())
+            key.onKey(1)
+            key.onKey(1)
+            looper.idleFor(749, TimeUnit.MILLISECONDS)
+            assertTrue(commands.isEmpty())
+            looper.idleFor(1, TimeUnit.MILLISECONDS)
+            assertEquals(listOf(E01CallKeyHandler.Command.END), commands)
+            looper.idleFor(2, TimeUnit.SECONDS)
+            key.onKey(0)
+            assertEquals(listOf(E01CallKeyHandler.Command.END), commands)
+
+            key.onKey(1)
+            looper.idleFor(749, TimeUnit.MILLISECONDS)
+            key.onKey(0)
+            looper.idleFor(1, TimeUnit.MILLISECONDS)
+            assertEquals(listOf(E01CallKeyHandler.Command.END, E01CallKeyHandler.Command.ANSWER), commands)
+            phase = Phase.ACTIVE
+            key.onKey(1)
+            key.onKey(0)
+            assertEquals(E01CallKeyHandler.Command.END, commands.last())
+        }
+
+        @Test fun phoneHoldCancelsOnCallChangeOrDisconnect() {
+            var phase: Phase? = Phase.RINGING
+            val commands = mutableListOf<E01CallKeyHandler.Command>()
+            val key = E01CallKeyHandler(Handler(Looper.getMainLooper()), { phase }, { commands.add(it) })
+            val looper = shadowOf(Looper.getMainLooper())
+            key.onKey(1)
+            phase = Phase.ACTIVE
+            looper.idleFor(750, TimeUnit.MILLISECONDS)
+            key.onKey(0)
+            assertTrue(commands.isEmpty())
+            phase = Phase.RINGING
+            key.onKey(1)
+            key.reset()
+            looper.idleFor(750, TimeUnit.MILLISECONDS)
+            key.onKey(0)
+            assertTrue(commands.isEmpty())
+            phase = null
+            key.onKey(1)
+            phase = Phase.RINGING
+            key.onKey(0)
+            assertTrue(commands.isEmpty())
+        }
+
         @Test fun centerHoldRequestsSiriAtThreeQuartersOfASecondAndDisconnectCancelsIt() {
             val media = mutableListOf<Int>()
             var siri = 0

@@ -23,6 +23,21 @@ cluster OK action. Source reference:
 DiPlay-Geely-E01 at the commit above,
 `CarPlayMediaKeyMapper.kt` and `HeadUnitMediaButtons.kt` (GPL-3.0).
 
+On 2026-12-06 a parked passive factory-log capture identified the wheel phone button as key 269:
+action 1 on press and action 0 on release. The factory logged action 2 after 1.5 seconds, but
+only press and release were observed forwarded to listeners. The staged E01 adapter measures the
+hold locally: a short press answers a ringing CarPlay call, and a hold declines it after 0.75 seconds
+without waiting for release. A press ends an active or outgoing call. It does nothing without a known CarPlay call or
+while the factory reports an HFP call. Call-state changes and disconnect cancel pending presses.
+The factory still receives this key and may open its phone screen; the app attempts to return to
+CarPlay. Actual incoming, declined and active-call behavior and factory-phone coexistence remain
+subject to the head unit's simultaneous key handling. In parked testing on 2026-12-06 the driver
+confirmed answer, end and hold-to-decline with the earlier 1.5-second, release-triggered behavior,
+without the factory phone screen appearing. The dev journal recorded the matching CarPlay commands
+and call-state changes. The driver subsequently confirmed the 0.75-second decline fired while the
+button was still held, and the journal recorded the command before release. Factory HFP-call
+coexistence has not yet been tested.
+
 The existing fullscreen display selection uses the actual viewport, with 1920 × 720 as the E01
 fallback, and aspect-fits the negotiated stream. The E01 media card sends title, album, artist and
 playback state through DiPlay's instrument-server and extraservice endpoints, rate-limited to one
@@ -54,6 +69,12 @@ disabled. The combined application's distribution must comply with the applicabl
 The home and settings cockpit palette and arrangement are also adapted from DiPlay/DiAuto and
 are AGPL-3.0-only. The production app uses the green CarPlay icon credited in the upstream notices.
 The home and settings screens use green accents on the dark palette. The home sidebar uses accessible icon-only settings and exit buttons; the settings overview uses matching icons adapted from the supplied Lucide SVGs. See [Lucide's license](licenses/dependencies/Lucide-LICENSE.txt).
+The user-supplied Geely vehicle-tile image is stored locally in ignored `.private/carplay-assets/`
+as a 256x256 PNG for future builds; the original is kept separately under `.private/`. It is not
+part of the source distribution. Builds without a valid local image log a warning and use the
+existing default tile. An APK built with the local image contains it and must not be published
+without appropriate rights. The driver confirmed the Geely tile was visible in the parked dev
+session on 2026-12-06.
 On 2026-12-06 the icon-only home sidebar, settings overview icons and green vehicle switches
 were visually checked on the E01. CarPlay was disconnected during that check.
 The settings tabs update within one panel, with a dedicated vehicle-integration tab. Wireless

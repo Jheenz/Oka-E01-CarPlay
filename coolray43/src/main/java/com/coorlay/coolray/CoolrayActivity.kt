@@ -225,6 +225,10 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     private var hardKeys: OemHardKeys? = null
     private val wheelKeys = OemHardKeys.Decoder()
     private var e01HardKeys: OemHardKeys? = null
+    private val e01CallKey = E01CallKeyHandler(handler, {
+        if (!destroyed && e01HardKeys != null && videoActive && prefs.getBoolean("e01WheelKeys", true) &&
+            controller?.hasLiveAirPlaySession() == true && oemCallState == 0) controller?.callPhase() else null
+    }, { command -> sendE01CallCommand(command) })
     private val e01HardKeyHandler = E01HardKeyHandler(handler, { button ->
         val sent = controller?.sendMediaButton(button) == true
         log("E01 steering media=$button sent=$sent", display = false)
@@ -1095,7 +1099,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
             callKeyReturnUntil = 0L
             val active = controller
             handler.postDelayed({
-                if (!destroyed && active != null && controller === active && !resumed) {
+                if (!destroyed && active != null && controller === active && oemCallState == 0 && !resumed) {
                     log("HARDKEY call key: covered by another screen, coorlay returns", display = false)
                     bringToFront()
                 }
@@ -1248,7 +1252,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     AirPlayDisplayConfig(size.width, size.height, fps = 30), hevc = false, microphone = microphone,
                     manufacturer = appName, model = "Coolray Neusoft", oemLabel = "GEELY",
                     // CarPlay's "back to the car" icon; without it iOS shows a blank tile with no label.
-                    icons = listOf(AirPlayIcon(256, 256, resources.openRawResource(R.raw.ic_carplay_return).use { it.readBytes() })),
+                    icons = listOf(AirPlayIcon(256, 256, carPlayReturnIcon())),
                     // No AAC next to PCM in the realtime streams: with it the iPhone ended the wireless session
                     // (tester, 2026-10-11) or played music on its own speaker (user, 2026-10-12); test switch removed.
                     detailedDiagnostics = detailedLogs,
@@ -1420,7 +1424,12 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     clusterMedia = media
                     receiver.nowPlayingListener = { nowPlaying -> media.update(nowPlaying) }
                 }
-                receiver.callListener = { phase -> log("CALL CarPlay phase=${phase ?: "none"}", display = false) }
+                receiver.callListener = { phase ->
+                    log("CALL CarPlay phase=${phase ?: "none"}", display = false)
+                    handler.post {
+                        if (generation == run && controller === receiver) e01CallKey.reset()
+                    }
+                }
                 if (clusterNavigation != null || clusterMedia != null) {
                     runOnUiThread { handler.removeCallbacks(clusterTick); handler.postDelayed(clusterTick, 1000) }
                 }
@@ -1562,7 +1571,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                             prefs.getBoolean("e01WheelKeys", true) && controller?.hasLiveAirPlaySession() == true) {
                             if (key == 163 || key == 165 || key == E01HardKeyDecoder.CENTER)
                                 log("E01 factory key=$key action=$action", display = false)
-                            e01HardKeyHandler.onKey(key, action)
+                            if (key == OemHardKeys.KEY_CALL) onE01CallKey(action)
+                            else e01HardKeyHandler.onKey(key, action)
                         }
                     }
                 }
@@ -1594,6 +1604,31 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         e01HardKeys = null
         keys?.close()
         e01HardKeyHandler.reset()
+        e01CallKey.reset()
+        callKeyReturnUntil = 0L
+    }
+
+    private fun onE01CallKey(action: Int) {
+        val phase = controller?.callPhase().takeIf { oemCallState == 0 }
+        val now = SystemClock.uptimeMillis()
+        if (action == 1 && phase != null) callKeyReturnUntil = now + CALL_KEY_WATCH_MS
+        log("E01 phone key action=$action call=${phase ?: "none"} oemCall=$oemCallState", display = false)
+        e01CallKey.onKey(action)
+    }
+
+    private fun sendE01CallCommand(command: E01CallKeyHandler.Command) {
+        val active = controller ?: return
+        val phase = active.callPhase()
+        callKeyReturnUntil = SystemClock.uptimeMillis() + CALL_KEY_WATCH_MS
+        val sent = when (command) {
+            E01CallKeyHandler.Command.ANSWER -> active.answerCall()
+            E01CallKeyHandler.Command.END -> active.endCall()
+        }
+        log("E01 phone key call=$phase command=$command sent=$sent", display = false)
+        for (delay in CALL_KEY_RETURN_DELAYS_MS) handler.postDelayed({
+            if (!destroyed && controller === active && oemCallState == 0 &&
+                SystemClock.uptimeMillis() < callKeyReturnUntil && !resumed) bringToFront()
+        }, delay)
     }
 
     private fun statusLabel(value: CarPlayStatus): String = when (value) {

@@ -2,8 +2,7 @@
 
 Release candidate for the factory Geely Okavango E01 head unit. The package is
 `com.okavango.carplay`, version code 17. Requires Android 5.1 or 5.1.1 (API 22) and
-ARMv7. The privately provisioned candidate passed parked testing. Public distribution
-requires clearance for the bundled assets and authentication provisioning.
+ARMv7. This is the first production-signed release for the E01.
 
 ## Installation
 
@@ -22,12 +21,15 @@ requires clearance for the bundled assets and authentication provisioning.
 
 ## Changelog
 
-- Use the green CarPlay icon in the launcher, on app screens and for the
-  CarPlay return tile. Show **CarPlay** as the app and accessory name.
+- Use the green CarPlay icon in the launcher and on app screens. Show
+  **CarPlay** as the app and accessory name. The CarPlay return tile uses the
+  supplied Geely vehicle image.
 - Introduce the independently signed production package with API 22,
   ARMv7 and v1 signature support. Code and resource shrinking are disabled.
 - Remove development diagnostics and log exports from the release interface.
   Suppress verbose session and transport logs.
+- Add steering-wheel call controls. Press to answer a ringing call, hold for
+  0.75 seconds to decline, or press to end an active or outgoing call.
 - Carry forward wired USB and automatic reconnect, touch and fullscreen
   rendering, E01 steering-wheel media keys and Siri activation, the instrument
   music card and factory audio restoration, and the three-finger quick bar.
@@ -42,12 +44,14 @@ requires clearance for the bundled assets and authentication provisioning.
   recognition worked during the v1.0.0 parked test.
 - An APK built without accessory provisioning can open and display its settings.
   Wired CarPlay needs approved provisioning.
+- Factory Bluetooth call coexistence with the steering-wheel call controls
+  remains unverified.
 - Other head units and firmware versions have yet to be validated.
 
 ## Validation
 
-All 495 unit tests, debug and release lint, and the signed release build passed.
-APK inspection verified code 17, version 1.0.0, API 22, ARMv7, v1/v2 signing
+All 498 unit tests and debug and release lint passed for the updated source.
+The earlier production candidate's APK inspection verified code 17, version 1.0.0, API 22, ARMv7, v1/v2 signing
 and a non-debuggable manifest. On a parked E01, the unprovisioned build opened
 with the green icon, production settings and a provisioning prompt. The privately
 provisioned build installed over it and rendered the wired CarPlay dashboard.
@@ -57,10 +61,7 @@ E01 microphone, music and navigation audio, the cluster music card, the
 three-finger quick bar, and USB reconnect. Factory audio and steering-wheel
 controls returned after unplugging.
 
-## Publication requirements
-
-Confirm redistribution rights before attaching an APK. Repeat the parked
-checks on the signed distributable APK if its contents or provisioning differ
-from the tested private candidate.
+The owner also confirmed the Geely return tile and the updated steering-wheel
+call controls in a subsequent parked development build.
 
 [Source and notices](../README.md#credits-and-licenses).

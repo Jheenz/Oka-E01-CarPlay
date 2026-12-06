@@ -21,12 +21,30 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], qualifiers = "w1280dp-h426dp-hdpi")
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class CoorlayHomeViewTest {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun vehicleIconRequiresA256PixelPng() {
+        fun image(width: Int, format: Bitmap.CompressFormat): ByteArray {
+            val bitmap = Bitmap.createBitmap(width, 256, Bitmap.Config.ARGB_8888)
+            return ByteArrayOutputStream().use { output ->
+                assertTrue(bitmap.compress(format, 100, output))
+                bitmap.recycle()
+                output.toByteArray()
+            }
+        }
+        assertTrue(validCarPlayReturnIcon(image(256, Bitmap.CompressFormat.PNG)))
+        assertFalse(validCarPlayReturnIcon(image(128, Bitmap.CompressFormat.PNG)))
+        assertFalse(validCarPlayReturnIcon(image(256, Bitmap.CompressFormat.JPEG)))
+        assertFalse(validCarPlayReturnIcon(byteArrayOf(1, 2, 3)))
+    }
+
     @Test fun sidebarIconsKeepAccessibleNamesAndActions() {
         val originalLocale = Locale.getDefault()
         Locale.setDefault(Locale.ENGLISH)

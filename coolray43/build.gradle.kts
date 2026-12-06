@@ -59,6 +59,7 @@ android {
     if (wiredEnabled && authentication != null) {
         sourceSets.getByName("main").assets.directories += stagedAuthentication.get().asFile.absolutePath
     }
+    sourceSets.getByName("main").assets.directories += rootProject.file(".private/carplay-assets").absolutePath
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

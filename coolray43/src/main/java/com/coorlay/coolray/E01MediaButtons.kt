@@ -13,6 +13,7 @@ import android.os.Handler
 import android.util.Log
 import android.view.KeyEvent
 import com.coorlay.airplay.CarPlayMediaButton
+import com.coorlay.media.CarPlayCallState
 
 /** E01 Android media keys, based on DiPlay's live-session ownership rule. */
 internal object E01WheelKeys {
@@ -68,6 +69,52 @@ internal class E01HardKeyDecoder {
     }
 
     companion object { const val CENTER = 267 }
+}
+
+internal class E01CallKeyHandler(
+    private val handler: Handler,
+    private val phase: () -> CarPlayCallState.Phase?,
+    private val onCommand: (Command) -> Unit,
+) {
+    enum class Command { ANSWER, END }
+
+    private var pressedPhase: CarPlayCallState.Phase? = null
+    private var held = false
+    private var hold: Runnable? = null
+
+    fun onKey(action: Int) {
+        when (action) {
+            1 -> if (pressedPhase == null) {
+                pressedPhase = phase()
+                if (pressedPhase == CarPlayCallState.Phase.RINGING) {
+                    hold = Runnable {
+                        hold = null
+                        if (pressedPhase == CarPlayCallState.Phase.RINGING &&
+                            phase() == CarPlayCallState.Phase.RINGING) {
+                            held = true
+                            onCommand(Command.END)
+                        }
+                    }.also { handler.postDelayed(it, HOLD_MILLIS) }
+                }
+            }
+            0 -> {
+                val initialPhase = pressedPhase
+                val wasHeld = held
+                reset()
+                if (initialPhase == null || phase() != initialPhase || wasHeld) return
+                onCommand(if (initialPhase == CarPlayCallState.Phase.RINGING) Command.ANSWER else Command.END)
+            }
+        }
+    }
+
+    fun reset() {
+        hold?.let(handler::removeCallbacks)
+        hold = null
+        pressedPhase = null
+        held = false
+    }
+
+    private companion object { const val HOLD_MILLIS = 750L }
 }
 
 internal class E01HardKeyHandler(
