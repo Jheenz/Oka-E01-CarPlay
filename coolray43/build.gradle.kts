@@ -1,19 +1,14 @@
 import java.util.Properties
 
 plugins { id("com.android.application") }
-val wiredEnabled = providers.gradleProperty("okavangoAuthorizedWired").orNull == "true"
-val phase3bValidationEnabled = providers.gradleProperty("okavangoPhase3bValidation").orNull == "true"
-val authentication = if (wiredEnabled) {
-    providers.environmentVariable("COORLAY_AUTH_ASSETS_DIR").orNull
-        ?.let { file(it).canonicalFile }
-        ?: error("Set COORLAY_AUTH_ASSETS_DIR to the approved accessory inputs for this build.")
-} else null
-val wiredCurrent = if (wiredEnabled) {
-    providers.gradleProperty("okavangoWiredCurrentMilliAmps").orNull?.toIntOrNull()
-        ?.takeIf { it in 0..65535 }
-        ?: error("Set okavangoWiredCurrentMilliAmps to the approved Okavango iAP2 current advertisement.")
-} else 0
+val wiredEnabled = true
+val authentication = providers.environmentVariable("COORLAY_AUTH_ASSETS_DIR").orNull
+    ?.let { file(it).canonicalFile }
 val authenticationAssetNames = listOf("offline-mfi/identity.pk8", "offline-mfi/certificate.p7b")
+val authenticationProvisioned = authentication != null &&
+    authenticationAssetNames.all { name ->
+        authentication.resolve(name).let { path -> path.isFile && path.length() > 0 }
+    }
 val stagedAuthentication = layout.buildDirectory.dir("generated/okavango-auth-assets")
 val signingStore = providers.environmentVariable("COORLAY_SIGNING_STORE_FILE").orNull
     ?.let { file(it).canonicalFile }
@@ -36,24 +31,20 @@ android {
         applicationId = "com.okavango.carplay.dev"
         minSdk = 22
         targetSdk = 22
-        // Future wired updates must succeed the diagnostic package’s version code.
-        versionCode = if (phase3bValidationEnabled) 14 else if (wiredEnabled) 13 else 12
-        versionName = if (phase3bValidationEnabled) "1.0.4-2-okavango-transport-validation"
-            else if (wiredEnabled) "1.0.4-2-okavango-dev"
-            else "1.0.4-2-okavango-diagnostics"
+        versionCode = 16
+        versionName = "1.0.4-2-okavango-dev"
         multiDexEnabled = true
         // ClusterMediaTest's relay runs in the test package's own process, which loads only the main DEX.
         multiDexKeepProguard = file("multidex-test-keep.pro")
         buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", "true")
         buildConfigField("boolean", "WIRED_ENABLED", wiredEnabled.toString())
-        buildConfigField("int", "WIRED_CURRENT_MILLIAMPS", wiredCurrent.toString())
+        buildConfigField("boolean", "WIRED_AUTHENTICATION_PROVISIONED", authenticationProvisioned.toString())
+        buildConfigField("boolean", "OMIT_POWER_SOURCE_UPDATE", "true")
         buildConfigField("boolean", "COOLRAY_INTEGRATION_ENABLED", "false")
-        buildConfigField("boolean", "AUTOMATIC_CONNECTION_ENABLED", "false")
+        buildConfigField("boolean", "AUTOMATIC_CONNECTION_ENABLED", "true")
         buildConfigField("boolean", "WIRELESS_ENABLED", "false")
-        buildConfigField("boolean", "PHASE3B_VALIDATION_ENABLED", phase3bValidationEnabled.toString())
-        manifestPlaceholders["launcherActivity"] =
-            if (wiredEnabled || phase3bValidationEnabled) ".CoolrayActivity" else ".OkavangoDiagnosticsActivity"
-        manifestPlaceholders["wiredEnabled"] = (wiredEnabled || phase3bValidationEnabled).toString()
+        manifestPlaceholders["launcherActivity"] = ".CoolrayActivity"
+        manifestPlaceholders["wiredEnabled"] = wiredEnabled.toString()
         testInstrumentationRunner = "com.coorlay.coolray.CoolrayTestRunner"
         ndk { abiFilters += "armeabi-v7a" }
     }

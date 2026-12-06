@@ -1874,6 +1874,7 @@ class CarPlayController(
                 identification = config.identification,
                 endpoint = endpoint,
                 availableCurrentMilliAmps = config.availableCurrentMilliAmps,
+                advertisePowerSourceUpdate = config.advertisePowerSourceUpdate,
                 timeoutMillis = controlLoopTimeoutMillis(),
                 locationProvider = locationProvider,
                 vehicleStatusProvider = vehicleStatusProvider,

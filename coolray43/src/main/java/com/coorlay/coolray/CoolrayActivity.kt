@@ -6,15 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
-import android.content.ComponentName
-import android.content.ServiceConnection
 import android.graphics.Color
-import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
@@ -30,11 +26,6 @@ import com.coorlay.network.CarPlayVpnService
 import com.coorlay.network.WifiP2pGroupManager
 import com.coorlay.orchestration.*
 import com.coorlay.transport.Iap2IdentificationConfig
-import com.coorlay.transport.IphoneUsbHost
-import com.coorlay.transport.IphoneUsbMatcher
-import com.coorlay.transport.IphoneCarPlayConfiguration
-import com.coorlay.transport.NcmFunctionDiscovery
-import com.coorlay.transport.NcmUsbBridge
 import com.coorlay.transport.LegacyUsbNative
 import java.util.concurrent.Executors
 
@@ -148,10 +139,6 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         override fun probeBluetoothForDiagnostics(done: (BluetoothSnapshot) -> Unit) = diagnosticBluetoothProbe.start(callback = done)
         override fun displaySelection() = this@CoolrayActivity.displaySelection()
         override fun recordUsbDiagnostics() = this@CoolrayActivity.recordUsbDiagnostics()
-        override fun runPhase3bUsbProbe() = this@CoolrayActivity.runPhase3bUsbProbe()
-        override fun runPhase3bReenumerationProbe() = this@CoolrayActivity.runPhase3bReenumerationProbe()
-        override fun runPhase3bVpnProbe() = this@CoolrayActivity.runPhase3bVpnProbe()
-        override fun runPhase3bCryptoProbe() = this@CoolrayActivity.runPhase3bCryptoProbe()
         override fun wallpaperChanged() = home.invalidate()
     }
     private lateinit var screen: SurfaceView
@@ -204,7 +191,6 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var controller: CarPlayController? = null
     @Volatile private var sink: AndroidMediaSink? = null
     private var pendingVpn = false
-    private var phase3bVpnConsent = false
     private var vpnWindowDeparted = false
     private var bluetoothRequest = 0
     // Written by the session worker (wired Bluetooth address) and read on the UI thread.
@@ -1112,12 +1098,6 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
-        if (request == PHASE3B_VPN_REQUEST && phase3bVpnConsent) {
-            phase3bVpnConsent = false
-            if (result == RESULT_OK) establishPhase3bVpnProbe()
-            else log("PHASE3B VPN consent denied result=$result", display = true)
-            return
-        }
         if (request != VPN_CONSENT_REQUEST || !pendingVpn) return
         resumeAfterVpn()
         if (pendingVpn) {
@@ -1182,6 +1162,10 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 // Verifies the actual JNI library and its errno convention without touching a device.
                 log("START: JNI and MFi keys", display = false)
                 check(LegacyUsbNative.transfer(-1, 0x81, ByteArray(1), 0, 1, 1) == -9)
+                if (!wireless && !BuildConfig.WIRED_AUTHENTICATION_PROVISIONED) {
+                    log("WIRED authentication not provisioned: approved MFi assets are required", display = true)
+                    return@execute
+                }
                 CoorlayBootstrap.ensure(this)
                 if (!wireless) log("START: ${LegacyUsbTls.install()}", display = false)
                 val identity = AirPlayPersistence.loadIdentity(this)
@@ -1227,11 +1211,13 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     manualHotspotSecurity = if (passphrase.isEmpty()) ManualHotspotSecurity.OPEN else ManualHotspotSecurity.WPA2,
                     wirelessBluetoothDeviceAddress = if (wireless) sessionPhone ?: prefs.getString(CHOSEN_PHONE, null) else null,
                     wirelessBluetoothPreferredAddress = sessionPreferredPhone ?: prefs.getString(LAST_PHONE, null),
-                    wiredUsbConfiguration = null,
-                    availableCurrentMilliAmps = BuildConfig.WIRED_CURRENT_MILLIAMPS,
+                    wiredUsbConfiguration = if (wireless) null else 4,
+                    availableCurrentMilliAmps = 0,
+                    advertisePowerSourceUpdate = !BuildConfig.OMIT_POWER_SOURCE_UPDATE,
                     detailedTransportLogs = detailedLogs)
                 if (!wireless) log("USB configuration preference=${runtime.wiredUsbConfiguration ?: "auto"}; " +
-                    "advertised current=${runtime.availableCurrentMilliAmps} mA", display = false)
+                    "PowerSourceUpdate=${if (runtime.advertisePowerSourceUpdate) "enabled" else "omitted"}; " +
+                    "factory charging preserved", display = false)
                 val mediaSink = AndroidMediaSink(this, size.width, size.height,
                     preferredDecoder = "OMX.MTK.VIDEO.DECODER.AVC", report = { log(it) },
                     onVideoActive = { runOnUiThread { if (generation == run && !destroyed) {
@@ -1660,189 +1646,6 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         journal.execute { ConnectionDiagnostics.usb(applicationContext).forEach { log(it, display = false) } }
     }
 
-    private fun runPhase3bUsbProbe() {
-        if (!BuildConfig.PHASE3B_VALIDATION_ENABLED) return
-        tasks.execute {
-            val manager = getSystemService(Context.USB_SERVICE) as UsbManager
-            val host = IphoneUsbHost(
-                applicationContext,
-                manager,
-                IphoneUsbMatcher.appleVendor(),
-                "${packageName}.PHASE3B_USB_PERMISSION",
-                null,
-            ) { message -> log("PHASE3B USB $message", display = false) }
-            val devices = host.discover()
-            log("PHASE3B USB devices=${devices.size} permissionWaiting=${devices.count { !host.hasPermission(it) }}",
-                display = false)
-            if (devices.isEmpty()) {
-                log("PHASE3B USB no Apple iPhone detected", display = true)
-                return@execute
-            }
-            for (device in devices) {
-                val deviceLabel = "%04x:%04x".format(device.vendorId, device.productId)
-                if (!host.hasPermission(device)) {
-                    log("PHASE3B USB $deviceLabel permission=false; request and rerun",
-                        display = true)
-                    continue
-                }
-                try {
-                    host.refreshConfigurations(device)
-                    val config = IphoneCarPlayConfiguration.find(device, null)
-                        ?: throw com.coorlay.transport.IphoneUsbException.Protocol(
-                            "No USBMUX/NCM CarPlay configuration",
-                        )
-                    log("PHASE3B USB $deviceLabel selectedConfiguration=${config.id} " +
-                        "interfaces=${config.interfaces.size}", display = false)
-                    val muxResult = java.util.concurrent.atomic.AtomicReference<com.coorlay.transport.IphoneUsbHost.Iap2SessionResult>()
-                    val done = java.util.concurrent.CountDownLatch(1)
-                    val probeTasks = Executors.newSingleThreadExecutor()
-                    host.openIap2UsbSessionAsync(device, probeTasks) { result ->
-                        muxResult.set(result)
-                        done.countDown()
-                    }
-                    done.await()
-                    probeTasks.shutdownNow()
-                    val session = (muxResult.get() as? com.coorlay.transport.IphoneUsbHost.Iap2SessionResult.Connected)?.session
-                    if (session != null) {
-                        try {
-                            log("PHASE3B USBMUX open/close passed $deviceLabel", display = true)
-                        } finally {
-                            session.close()
-                        }
-                    } else {
-                        val failure = muxResult.get() as? com.coorlay.transport.IphoneUsbHost.Iap2SessionResult.Failed
-                        throw failure?.error
-                            ?: com.coorlay.transport.IphoneUsbException.Protocol("USMUX open result unavailable")
-                    }
-
-                    val function = NcmFunctionDiscovery.find(config)
-                    if (function == null) {
-                        log("PHASE3B NCM no compatible control/data endpoints in configuration=${config.id}",
-                            display = true)
-                    } else {
-                        val connection = manager.openDevice(device)
-                            ?: throw com.coorlay.transport.IphoneUsbException.DeviceUnavailable(
-                                "Could not open NCM connection",
-                            )
-                        var ncm: NcmUsbBridge? = null
-                        try {
-                            ncm = NcmUsbBridge.open(connection, function) { message ->
-                                log("PHASE3B NCM $message", display = false)
-                            }
-                            log("PHASE3B NCM open/alternate/control passed config=${config.id} " +
-                                "bulkIn=0x${function.bulkIn.address.toString(16)} " +
-                                "bulkOut=0x${function.bulkOut.address.toString(16)}", display = true)
-                        } finally {
-                            ncm?.close()
-                            if (ncm == null) connection.close()
-                        }
-                    }
-                } catch (error: Throwable) {
-                    log("PHASE3B USB/NCM probe failed ${error.javaClass.simpleName}: ${error.message}",
-                        display = true)
-                }
-            }
-        }
-    }
-
-    private fun runPhase3bReenumerationProbe() {
-        if (!BuildConfig.PHASE3B_VALIDATION_ENABLED) return
-        tasks.execute {
-            val manager = getSystemService(Context.USB_SERVICE) as UsbManager
-            val host = IphoneUsbHost(
-                applicationContext,
-                manager,
-                IphoneUsbMatcher.appleVendor(),
-                "${packageName}.PHASE3B_USB_PERMISSION",
-                null,
-            ) { message -> log("PHASE3B REENUM $message", display = false) }
-            val device = host.discover().firstOrNull()
-            if (device == null) {
-                log("PHASE3B re-enumeration probe: no iPhone detected", display = true)
-                return@execute
-            }
-            if (!host.hasPermission(device)) {
-                log("PHASE3B re-enumeration probe: USB permission missing", display = true)
-                return@execute
-            }
-            host.requestCarPlayReenumerationAsync(device, tasks) { result ->
-                when (result) {
-                    is com.coorlay.transport.IphoneUsbHost.TransitionResult.ReenumerationRequested ->
-                        log("PHASE3B re-enumeration request accepted; wait for replacement device",
-                            display = true)
-                    is com.coorlay.transport.IphoneUsbHost.TransitionResult.Failed ->
-                        log("PHASE3B re-enumeration request failed: ${result.error.message}",
-                            display = true)
-                }
-            }
-        }
-    }
-
-    private fun runPhase3bVpnProbe() {
-        if (!BuildConfig.PHASE3B_VALIDATION_ENABLED) return
-        try {
-            val consent = CarPlayVpnService.prepare(this)
-            if (consent != null) {
-                phase3bVpnConsent = true
-                log("PHASE3B VPN asking for Android consent", display = true)
-                startActivityForResult(consent, PHASE3B_VPN_REQUEST)
-            } else {
-                establishPhase3bVpnProbe()
-            }
-        } catch (error: Exception) {
-            phase3bVpnConsent = false
-            log("PHASE3B VPN consent/probe failed ${error.javaClass.simpleName}: ${error.message}",
-                display = true)
-        }
-    }
-
-    private fun establishPhase3bVpnProbe() {
-        val intent = Intent(this, CarPlayVpnService::class.java)
-        val connection = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                val service = (binder as? CarPlayVpnService.LocalBinder)?.service
-                if (service == null) {
-                    log("PHASE3B VPN service binding unavailable", display = true)
-                    unbindService(this)
-                    return
-                }
-                val result = service.probeTun()
-                when (result) {
-                    is CarPlayVpnService.ProbeResult.Established ->
-                        log("PHASE3B VPN establish passed fd=${result.fd}; isolated fe80 route; TUN closed",
-                            display = true)
-                    is CarPlayVpnService.ProbeResult.Failed ->
-                        log("PHASE3B VPN establish failed ${result.message}", display = true)
-                }
-                service.detach()
-                unbindService(this)
-            }
-            override fun onServiceDisconnected(name: ComponentName?) {
-                log("PHASE3B VPN service disconnected", display = false)
-            }
-        }
-        if (!bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
-            log("PHASE3B VPN service bind failed", display = true)
-        }
-    }
-
-    private fun runPhase3bCryptoProbe() {
-        if (!BuildConfig.PHASE3B_VALIDATION_ENABLED) return
-        tasks.execute {
-            try {
-                val probeDirectory = java.io.File(cacheDir, "phase3b-synthetic-mfi")
-                val result = com.coorlay.mfi.SyntheticMfiProbe.run(probeDirectory)
-                log("PHASE3B CRYPTO PKCS8=${result.pkcs8Bytes} bytes " +
-                    "PKCS7=${result.certificateBytes} bytes certificates=${result.certificateCount} " +
-                    "P256=true NONEwithECDSA=${result.rawSignatureBytes}bytes " +
-                    "changedChallengeRejected=${result.changedChallengeRejected} providers=${result.providerNames}",
-                    display = true)
-            } catch (error: Throwable) {
-                log("PHASE3B CRYPTO failed ${error.javaClass.simpleName}: ${error.message}",
-                    display = true)
-            }
-        }
-    }
     /**
      * [display] marks a line written for the driver. The status line that showed them was removed (agreed 2026-10-13);
      * the driver now sees the progress card, and every line goes to the journal.
@@ -1874,7 +1677,6 @@ private const val OEM_CALL_STATE = "com.neusoft.geely.callstatechanged"
 private class StartRefused(message: String) : Exception(message)
 
 private const val VPN_CONSENT_REQUEST = 1
-private const val PHASE3B_VPN_REQUEST = 12
 /** [BluetoothSnapshot.backend] of the Neusoft ANW stack; settings open the OEM pairing screen for it. */
 private const val ANW_BACKEND = "ANW (OEM)"
 /** bluetoothIDs value when the OEM adapter address is unknown; the iPhone then treats OEM Bluetooth as separate. */

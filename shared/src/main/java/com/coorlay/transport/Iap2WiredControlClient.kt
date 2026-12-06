@@ -24,6 +24,7 @@ class Iap2WiredControlClient(
         identification: Iap2IdentificationConfig,
         endpoint: Iap2WiredCarPlayEndpoint,
         availableCurrentMilliAmps: Int,
+        advertisePowerSourceUpdate: Boolean = true,
         timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
         locationProvider: Iap2LocationProvider? = null,
         vehicleStatusProvider: VehicleStatusProvider? = null,
@@ -50,7 +51,9 @@ class Iap2WiredControlClient(
         onProgress("iap2 authentication accepted")
         deadlineNanos.authenticated()
 
-        send(powerSourceUpdate(availableCurrentMilliAmps), deadlineNanos)
+        powerSourceUpdateFrame(availableCurrentMilliAmps, advertisePowerSourceUpdate)?.let {
+            send(it, deadlineNanos)
+        }
         for (subscription in subscriptions()) send(subscription, deadlineNanos)
         stage = Iap2WiredControlStage.SUBSCRIBED
         onProgress("iap2 power/subscriptions sent")
@@ -137,6 +140,12 @@ class Iap2WiredControlClient(
         /** Exact LIVI wired PowerSourceUpdate encoding: current and the charge-if-powered flag. */
         fun powerSourceUpdate(availableCurrentMilliAmps: Int): Iap2Frame =
             Iap2ControlMessages.powerSourceUpdate(availableCurrentMilliAmps, charging = true)
+
+        fun powerSourceUpdateFrame(
+            availableCurrentMilliAmps: Int,
+            advertisePowerSourceUpdate: Boolean,
+        ): Iap2Frame? =
+            if (advertisePowerSourceUpdate) powerSourceUpdate(availableCurrentMilliAmps) else null
 
         /** Exact five subscription requests emitted by LIVI's wired bring-up. */
         fun subscriptions(): List<Iap2Frame> = Iap2ControlMessages.subscriptions()

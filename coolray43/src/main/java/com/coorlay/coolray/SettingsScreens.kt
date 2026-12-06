@@ -35,10 +35,6 @@ internal class SettingsScreens(private val activity: Activity, private val host:
         fun probeBluetoothForDiagnostics(done: (BluetoothSnapshot) -> Unit)
         fun displaySelection(): CarPlayResolution.Selection
         fun recordUsbDiagnostics()
-        fun runPhase3bUsbProbe()
-        fun runPhase3bReenumerationProbe()
-        fun runPhase3bVpnProbe()
-        fun runPhase3bCryptoProbe()
         /** The background picture changed; redraw the home screen. */
         fun wallpaperChanged()
     }
@@ -275,14 +271,6 @@ internal class SettingsScreens(private val activity: Activity, private val host:
         panel.note(details, tr("Сейчас", "Now") + ": CarPlay ${selected.video.width} × ${selected.video.height}, " +
             tr("30 кадров/с (экран ${selected.viewport.width} × ${selected.viewport.height})",
                 "30 fps (screen ${selected.viewport.width} × ${selected.viewport.height})"))
-        if (BuildConfig.PHASE3B_VALIDATION_ENABLED) {
-            val phase3b = panel.section(tr("Проверка USB/NCM/VPN", "USB/NCM/VPN validation"))
-            panel.buttons(phase3b,
-                tr("Проверить USB и NCM", "Validate USB and NCM") to { panel.close(); host.runPhase3bUsbProbe() },
-                tr("Запросить переобнаружение", "Request re-enumeration") to { panel.close(); host.runPhase3bReenumerationProbe() },
-                tr("Проверить VPN", "Validate VPN") to { panel.close(); host.runPhase3bVpnProbe() },
-                tr("Проверить P-256 криптографию", "Validate P-256 crypto") to { panel.close(); host.runPhase3bCryptoProbe() })
-        }
     }
     /** Folders with pictures: the remembered one and the storage roots (USB sticks first). */
     private fun chooseWallpaper() {

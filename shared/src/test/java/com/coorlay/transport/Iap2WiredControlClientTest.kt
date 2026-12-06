@@ -8,6 +8,18 @@ import org.junit.Test
 
 class Iap2WiredControlClientTest {
     @Test
+    fun powerSourceUpdateRemainsTheUpstreamDefault() {
+        val frame = Iap2WiredControlClient.powerSourceUpdateFrame(2400, true)
+        assertEquals(0xae03, frame?.messageId)
+    }
+
+    @Test
+    fun powerSourceUpdateCanBeOmittedWithoutChangingSubscriptions() {
+        assertEquals(null,
+            Iap2WiredControlClient.powerSourceUpdateFrame(0, false))
+        assertEquals(5, Iap2WiredControlClient.subscriptions().size)
+    }
+    @Test
     fun carPlayStartSessionNestsAddressesInsideWiredAttributes() {
         val frame = Iap2WiredControlClient.carPlayStartSession(
             Iap2WiredCarPlayEndpoint(

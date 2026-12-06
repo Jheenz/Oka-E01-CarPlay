@@ -52,6 +52,8 @@ class CarPlayRuntimeConfig(
     val linkLocal: String = "fe80::2",
     val identification: Iap2IdentificationConfig,
     val availableCurrentMilliAmps: Int = 2400,
+    /** Upstream remains true. Okavango can omit PowerSourceUpdate while preserving factory charging. */
+    val advertisePowerSourceUpdate: Boolean = true,
     val label: String = "coorlay",
     val hostName: String = "coorlay",
     val transport: CarPlayTransport = CarPlayTransport.WIRED,

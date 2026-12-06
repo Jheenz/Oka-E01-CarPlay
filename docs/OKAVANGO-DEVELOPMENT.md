@@ -506,5 +506,27 @@ handling, re-enumeration, API 22 VPN, and on-device P-256 cryptographic
 compatibility are all validated. Remaining external blockers are:
 
 - authorized MFi accessory identity or approved signer/coprocessor;
-- approved Okavango USB-port continuous-current specification or measurement;
-- a final live iAP2 MFi/control session once those external prerequisites exist.
+- a live authenticated iAP2/control session to confirm the iPhone accepts
+  omitting `PowerSourceUpdate`; only if omission is rejected, obtain an approved
+  USB-current capability before considering an advertisement.
+
+## Final wired source consolidation · 2026-12-06
+
+The functional wired candidate is configured as version code 16
+(`1.0.4-2-okavango-dev`), retaining application ID `com.okavango.carplay.dev`
+and the existing development signing-keystore configuration. The configured
+keystore and signing properties are present in the local build inputs.
+
+The Okavango app module omits iAP2 `PowerSourceUpdate`; the shared runtime
+configuration still defaults `advertisePowerSourceUpdate` to `true`, preserving
+the upstream behavior for other callers. Wired mode and automatic wired
+connection remain enabled, while wireless and Coolray-specific integration
+(including HardKey forwarding and cluster hooks) remain disabled. The API 22,
+ARMv7, USB configuration 4, standard CDC-NCM/vendor-NCM fallback, USB
+permission/re-enumeration, VPN, MediaTek AVC, and 1920 × 720 aspect-fit
+compatibility changes remain in the uncommitted source.
+
+No authorized authentication assets are provisioned in the current build
+environment. The authentication readiness guard therefore prevents wired
+session activation until approved inputs are supplied. No APK was built or
+installed as part of this consolidation.
