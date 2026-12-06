@@ -27,8 +27,6 @@ internal class SettingsScreens(private val activity: Activity, private val host:
         /** Cancels Bluetooth/hotspot preparation still running for a connection. */
         fun cancelPreflight()
         fun stopSession()
-        /** Switches Bluetooth on without starting CarPlay. */
-        fun enableBluetooth()
         fun probeBluetooth(done: (BluetoothSnapshot) -> Unit)
         fun cancelBluetoothProbe()
         /** A separate probe, so a journal refresh or log export does not cancel a connection's probe. */
@@ -52,14 +50,13 @@ internal class SettingsScreens(private val activity: Activity, private val host:
     }
 
     private fun openBluetoothPairing(snapshot: BluetoothSnapshot) {
-        if (snapshot.backend.startsWith("ANW")) try {
+        if (snapshot.backend.startsWith("ANW") || snapshot.backend == OemBluetoothDiagnostics.NFORETEK_BACKEND) try {
             val native = activity.packageManager.getLaunchIntentForPackage(OemBluetoothDiagnostics.UI_PACKAGE)
                 ?: activity.packageManager.getLaunchIntentForPackage(OemBluetoothDiagnostics.PACKAGE)
                 ?: throw IllegalStateException(tr("Штатный Bluetooth не предоставляет отдельный экран приложению", "The built-in Bluetooth has no separate screen for apps"))
             host.log("OEM Bluetooth opening ${native.component}", display = false)
             activity.startActivity(native)
         } catch (error: Exception) { host.log(tr("Штатный Bluetooth: ${error.message}. Сохраните лог.", "Built-in Bluetooth: ${error.message}. Save the log.")) }
-        else if (snapshot.state != BluetoothAdapter.STATE_ON) host.enableBluetooth()
         else try {
             host.log(tr("Открытие списка Bluetooth Android для сопряжения iPhone", "Opening the Android Bluetooth list to pair the iPhone"), display = false)
             activity.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
@@ -250,15 +247,13 @@ internal class SettingsScreens(private val activity: Activity, private val host:
 
     private fun fillPhoneSettings(panel: CoorlayPanel, radio: LinearLayout, state: android.widget.TextView, phone: LinearLayout,
         snapshot: BluetoothSnapshot) {
-        state.text = when (snapshot.state) {
+        state.text = snapshot.error ?: when (snapshot.state) {
             BluetoothAdapter.STATE_ON -> tr("Bluetooth включён · сопряжённых устройств: ${snapshot.phones.size}", "Bluetooth is on · paired devices: ${snapshot.phones.size}")
             BluetoothAdapter.STATE_OFF -> tr("Bluetooth выключен", "Bluetooth is off")
             else -> tr("Состояние Bluetooth недоступно", "Bluetooth state unavailable")
         }
         // One button for the state Bluetooth is in (agreed 2026-10-13).
-        if (snapshot.state == BluetoothAdapter.STATE_OFF) panel.buttons(radio,
-            tr("Включить Bluetooth", "Turn on Bluetooth") to { panel.close(); host.enableBluetooth() })
-        else panel.buttons(radio, tr("Открыть Bluetooth", "Open Bluetooth") to { panel.close(); openBluetoothPairing(snapshot) })
+        panel.buttons(radio, tr("Открыть Bluetooth", "Open Bluetooth") to { panel.close(); openBluetoothPairing(snapshot) })
 
         val phones = snapshot.phones
         if (phones.isEmpty()) {
@@ -292,16 +287,12 @@ internal class SettingsScreens(private val activity: Activity, private val host:
             tr("Автоматически запускать CarPlay в фоне, при включении",
                 "Start CarPlay automatically in the background when the head unit turns on"))
         if (BuildConfig.WIRELESS_ENABLED) {
-        // Off by default: the tester wanted to choose when CarPlay takes the phone (2026-10-11).
-        setting(panel, auto, AUTO_WIRELESS, false, tr("Подключаться автоматически", "Connect automatically"),
-            tr("Автоматически запускать беспроводной CarPlay при старте программы",
-                "Start wireless CarPlay automatically when the app starts"))
-
-        // The hotspot name and password are made up by coorlay and never shown (user, 2026-10-13).
-        val network = panel.section(tr("Сеть Wi-Fi", "Wi-Fi network"))
-        setting(panel, network, WIFI_DIRECT, true, "Wi-Fi Direct",
-            tr("Использовать Wi-Fi Direct для беспроводного подключения (если отключено - используется подключение через точку доступа)",
-                "Use Wi-Fi Direct for the wireless connection (when off, the connection goes through the hotspot)"))
+            val wireless = panel.section(tr("Беспроводной CarPlay", "Wireless CarPlay"))
+            panel.note(wireless, tr("Сопрягите iPhone через штатный Bluetooth и включите точку доступа магнитолы.",
+                "Pair the iPhone in factory Bluetooth and enable the head-unit hotspot."))
+            setting(panel, wireless, AUTO_WIRELESS, true, tr("Автоподключение", "Reconnect automatically"),
+                tr("Повторно подключать iPhone после успешного беспроводного сеанса.",
+                    "Reconnect the iPhone after a successful wireless session."))
         }
 
         val usb = panel.section(tr("Подключение по USB", "USB connection"))
@@ -587,7 +578,7 @@ internal const val AUTO_WIRELESS = "autoWireless"
  * the old "manual" switch (hotspot, on by default) is no longer read.
  */
 internal const val WIFI_DIRECT = "wifiDirect"
-internal fun hotspotMode(prefs: SharedPreferences) = !prefs.getBoolean(WIFI_DIRECT, true)
+internal fun hotspotMode(prefs: SharedPreferences) = BuildConfig.WIRELESS_ENABLED || !prefs.getBoolean(WIFI_DIRECT, true)
 internal const val USB_CHARGING_LIMIT = "usbChargingLimit"
 internal fun defaultUsbChargingLimit(firmware: String = android.os.Build.DISPLAY.orEmpty()) =
     firmware.contains(".H50.", ignoreCase = true)

@@ -1,6 +1,7 @@
 package com.coorlay.coolray
 
 import android.content.Context
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,8 +44,10 @@ class WifiDirectReadinessTest {
         assertTrue(WifiDirectReadiness.ready(context, prefs))
     }
 
-    @Test fun wifiDirectIsTheDefaultMode() {
-        assertFalse(hotspotMode(prefs))
+    @Test fun integratedWirelessBuildPrefersFactoryHotspotEvenWithAnOldWifiDirectPreference() {
+        assertEquals(BuildConfig.WIRELESS_ENABLED, hotspotMode(prefs))
+        prefs.edit().putBoolean(WIFI_DIRECT, true).commit()
+        assertEquals(BuildConfig.WIRELESS_ENABLED, hotspotMode(prefs))
         prefs.edit().putBoolean(WIFI_DIRECT, false).commit()
         assertTrue(hotspotMode(prefs))
     }

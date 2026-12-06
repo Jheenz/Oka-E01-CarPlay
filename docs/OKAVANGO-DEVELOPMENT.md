@@ -638,3 +638,69 @@ integrations are now included; cluster artwork remains deferred.
 The omission's acceptance in an authenticated session is not yet verified.
 Commit `2151989` preserves the earlier v16 checkpoint. No APK was built or
 installed for these changes.
+
+## Wireless CarPlay on stock E01
+
+The integrated wireless build uses Coorlay's existing iAP2 RFCOMM bootstrap,
+MFi authentication, hotspot handoff, Bonjour and AirPlay session. It reuses the
+head unit's configured WPA2 hotspot via Android's SoftAP settings and reads the
+identity and paired devices from an available ANW transport or a working
+framework adapter. The driver switches on the factory hotspot and pairs the
+phone through the head-unit UI. The app does not turn radios off, rewrite
+hotspot credentials, or stop other apps to free the mDNS port. It keeps one
+CarPlay controller and defers automatic wireless attempts while USB is in use.
+Wireless reconnect starts only after the first wireless picture appears.
+
+### Stock Bluetooth limitation
+
+Read-only inspection on the Okavango E01 `VF12LQJ` found
+`com.neusoft.geely.btphone.nf` and the Nforetek
+`com.nforetek.bt` SDK. Activity Manager showed the factory HFP, A2DP, PBAP,
+AVRCP and Bluetooth services active. Android's `bluetooth_manager` reported
+state 10 (off), no bound adapter service, and address `00:00:00:00:00:00`.
+The ANW service used by Coorlay was absent from the installed package list.
+
+The installed `Bluetooth-GocBtAPI.apk` declares `NfServiceSpp`. Its
+`onBind` returns `GocsdkService.spp`, implemented by
+`com.goodocom.gocsdkserver.CommandSppImp`. Disassembly of this exact installed
+APK shows that `isSppServiceReady()`, `registerSppCallback(...)`, and
+`reqSppConnect(String)` each load zero and immediately return. The connection
+method also has no service-UUID argument. These APIs do not expose the iPhone's
+iAP2 RFCOMM byte channel to the app. A working factory HFP or A2DP connection
+alone cannot bootstrap wireless CarPlay.
+
+MarioZero99's E01 notes at `473fdc8` independently report that the factory SPP
+service returned false on a paired iPhone. Later reconnect research describes
+`goc_spp` with a modified `gocsdk-spp-uuid128-v2` payload. That payload is
+outside the stock application-level path.
+[Stock E01 comparison](https://github.com/MarioZero99/DiPlay-Geely-E01/blob/473fdc8b78b4104a0f8ee200765ae2b599d1cc7d/docs/release-notes/v0.3.2-geely-rc.md)
+
+The R621 has a different Barrot/IVT stack. Its wireless result uses a replacement
+AOSP Bluedroid stack, whereas our E01 uses Nforetek and must keep factory phone
+and media services. The useful R621 findings are to use actual radio identity,
+preserve the chosen Wi-Fi mode, and keep the iPhone and head unit on the same
+local network. Neither an alternate hotspot nor Wi-Fi Direct supplies the
+missing Bluetooth channel.
+[R621 architecture](https://github.com/SP5FWX/geely-r621-carplay/blob/main/docs/architecture.md) ·
+[DiPlay patches](https://github.com/SP5FWX/geely-r621-carplay/blob/main/docs/diplay.md) ·
+[Troubleshooting](https://github.com/SP5FWX/geely-r621-carplay/blob/main/docs/troubleshooting.md)
+
+### Integrated parked test
+
+Use the debug variant with approved private MFi build inputs and
+`-PokavangoWireless=true`. It installs separately as
+`com.okavango.carplay.wireless` and retains the wired path and E01 controls.
+
+```sh
+bash ./gradlew -PokavangoWireless=true :coolray43:assembleDebug
+```
+
+Keep a single CarPlay app active. With USB disconnected, select **Wireless
+connection**. On the inspected stock E01, verify the RFCOMM/iAP2 limitation
+message and confirm that factory Bluetooth calling, music and the hotspot
+still work. Then test wired CarPlay in the same APK, including reconnect,
+touch, steering-wheel controls, the cluster music card and factory audio
+restoration. On firmware that exposes a usable Bluetooth transport, enable the
+factory hotspot and test initial pairing, iAP2 and Wi-Fi handoff, then automatic
+reconnection. Wireless session establishment remains unverified on the
+stock E01.

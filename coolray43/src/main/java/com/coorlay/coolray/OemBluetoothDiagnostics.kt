@@ -7,6 +7,16 @@ import java.io.File
 
 /** Reads the actual vendor implementation; no guessed binder commands or hardware writes. */
 object OemBluetoothDiagnostics {
+    const val NFORETEK_PACKAGE = "com.nforetek.bt"
+    const val NFORETEK_BACKEND = "Nforetek"
+
+    fun hasNforetek(context: Context): Boolean = try {
+        context.packageManager.getPackageInfo(NFORETEK_PACKAGE, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
     const val PACKAGE = "com.neusoft.geely.btphone"
     const val UI_PACKAGE = "bt.ecarxtestn.com.btphoneapp" // KC2_btphoneApp manifest in the factory OTA.
 

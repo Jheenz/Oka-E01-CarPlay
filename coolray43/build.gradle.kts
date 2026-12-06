@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins { id("com.android.application") }
 val wiredEnabled = true
+val wirelessTest = providers.gradleProperty("okavangoWireless").orNull == "true"
 val authentication = providers.environmentVariable("COORLAY_AUTH_ASSETS_DIR").orNull
     ?.let { file(it).canonicalFile }
 val authenticationAssetNames = listOf("offline-mfi/identity.pk8", "offline-mfi/certificate.p7b")
@@ -85,8 +86,9 @@ android {
         enableV2Signing = true
     }
     buildTypes.getByName("debug") {
-        applicationIdSuffix = ".dev"
-        versionNameSuffix = "-dev"
+        applicationIdSuffix = if (wirelessTest) ".wireless" else ".dev"
+        versionNameSuffix = if (wirelessTest) "-wireless" else "-dev"
+        buildConfigField("boolean", "WIRELESS_ENABLED", wirelessTest.toString())
         buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", "true")
     }
     buildTypes.getByName("release") {

@@ -481,28 +481,10 @@ class CarPlayController(
         }
     }
 
-    /**
-     * Another app (AutoKit / Headunit Reloaded on modded units) can hold UDP 5353 without
-     * SO_REUSEADDR, which blocks the interface-bound JmDNS wireless CarPlay needs. Its background
-     * process is stopped with the ordinary KILL_BACKGROUND_PROCESSES API; a foreground app is not.
-     * Returns the holder package names for the error message.
-     */
-    private fun releaseMdnsPort(holders: List<String>): String {
-        val activityManager = appContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        val names = mutableListOf<String>()
-        for (holder in holders) {
-            val uid = holder.substringAfter("uid=").toIntOrNull() ?: continue
-            val packages = appContext.packageManager.getPackagesForUid(uid).orEmpty().toList()
-            debugLog("mDNS port $MDNS_PORT is held by $holder package=${packages.joinToString().ifEmpty { "?" }} self=${uid == android.os.Process.myUid()}")
-            names += packages
-            if (uid < android.os.Process.FIRST_APPLICATION_UID || uid == android.os.Process.myUid()) continue
-            for (pkg in packages) {
-                val stopped = runCatching { activityManager.killBackgroundProcesses(pkg) }.isSuccess
-                debugLog("mDNS port: background process of $pkg stopped=$stopped")
-            }
-        }
-        return names.distinct().joinToString()
-    }
+    private fun mdnsHolderPackages(holders: List<String>): String = holders.flatMap { holder ->
+        val uid = holder.substringAfter("uid=").toIntOrNull()
+        uid?.let { appContext.packageManager.getPackagesForUid(it).orEmpty().toList() }.orEmpty()
+    }.distinct().joinToString()
 
     fun sendMediaButton(index: Int): Boolean {
         if (closed) return false
@@ -1146,14 +1128,14 @@ class CarPlayController(
                         } catch (error: java.net.BindException) {
                             attempt++
                             val holders = WirelessListenerPort.udpHolders(MDNS_PORT).distinct()
-                            val killed = releaseMdnsPort(holders)
+                            val packages = mdnsHolderPackages(holders)
                             if (attempt >= MDNS_BIND_ATTEMPTS || isStaleWirelessRun(generation)) {
                                 // uid 1020 is the system mdnsd, started for any app that opens Android NSD.
                                 throw IOException(
                                     if (holders.any { it.endsWith("uid=1020") }) tr("UDP $MDNS_PORT занят системной службой mdnsd; перезапустите магнитолу",
                                         "UDP $MDNS_PORT is held by the system mdnsd service; restart the head unit")
-                                    else tr("UDP $MDNS_PORT занят приложением ${killed.ifEmpty { "?" }}; перезапустите магнитолу",
-                                        "UDP $MDNS_PORT is held by the app ${killed.ifEmpty { "?" }}; restart the head unit"),
+                                    else tr("UDP $MDNS_PORT занят приложением ${packages.ifEmpty { "?" }}; перезапустите магнитолу",
+                                        "UDP $MDNS_PORT is held by the app ${packages.ifEmpty { "?" }}; restart the head unit"),
                                     error,
                                 )
                             }
@@ -1992,6 +1974,9 @@ class CarPlayController(
             return bonded.firstOrNull { it.address.equals(selected, ignoreCase = true) }
                 ?: throw IOException("The selected iPhone is no longer paired. Choose it again in CarPlay.")
         }
+        config.wirelessBluetoothPreferredAddress?.let { preferred ->
+            bonded.firstOrNull { it.address.equals(preferred, ignoreCase = true) }?.let { return it }
+        }
         val iPhones = bonded.filter { device ->
             bluetoothName(device)?.contains("iPhone", ignoreCase = true) == true
         }
@@ -2164,7 +2149,8 @@ class CarPlayController(
         return listOfNotNull(address, settingsAddress)
             .firstOrNull {
                 BLUETOOTH_ADDRESS.matches(it) &&
-                    !it.equals(ADAPTER_ADDRESS_PLACEHOLDER, ignoreCase = true)
+                    !it.equals(ADAPTER_ADDRESS_PLACEHOLDER, ignoreCase = true) &&
+                    it != "00:00:00:00:00:00"
             }
             ?: airPlayConfig.btMac
     }

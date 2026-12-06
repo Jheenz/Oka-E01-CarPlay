@@ -87,6 +87,14 @@ class CoorlayHomeViewTest {
             assertEquals("Back to CarPlay", connect.text.toString())
             connect.performClick()
             assertEquals(listOf(1, 1), calls)
+            val wireless = buttons(home).singleOrNull { it.text == "Wireless connection" }
+            if (BuildConfig.WIRELESS_ENABLED) {
+                assertNotNull(wireless)
+                wireless!!.performClick()
+                home.carPlayRunning(true)
+                connect.performClick()
+                assertEquals(listOf(1, 1, 0, 0), calls)
+            } else assertNull(wireless)
             home.carPlayRunning(null)
             assertEquals("Connect via USB", connect.text.toString())
         } finally {
@@ -109,7 +117,6 @@ class CoorlayHomeViewTest {
             override fun log(message: String, display: Boolean) {}
             override fun cancelPreflight() {}
             override fun stopSession() {}
-            override fun enableBluetooth() {}
             override fun probeBluetooth(done: (BluetoothSnapshot) -> Unit) {}
             override fun cancelBluetoothProbe() {}
             override fun probeBluetoothForDiagnostics(done: (BluetoothSnapshot) -> Unit) {}

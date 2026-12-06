@@ -103,6 +103,8 @@ class CoorlayHomeView(context: Context, private val actions: List<() -> Unit>) :
         status.text = if (live) tr("ПОДКЛЮЧЕНО", "CONNECTED") else tr("НЕ ПОДКЛЮЧЕНО", "NOT CONNECTED")
         headline.text = if (live) tr("CarPlay подключён", "CarPlay connected") else "CarPlay"
         detail.text = if (live) tr("Сеанс работает", "Your session is active")
+            else if (BuildConfig.WIRELESS_ENABLED) tr("Подключите iPhone по USB или без кабеля",
+                "Connect your iPhone over USB or wirelessly")
             else tr("Подключите iPhone по USB", "Connect your iPhone by USB")
         connect.text = if (live) tr("Вернуться в CarPlay", "Back to CarPlay")
             else tr("Подключить по USB", "Connect via USB")

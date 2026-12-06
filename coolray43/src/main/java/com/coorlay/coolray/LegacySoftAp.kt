@@ -78,6 +78,26 @@ object LegacySoftAp {
         return match
     }
 
+    /** Reuse the hotspot configured by the driver without changing its network or power state. */
+    fun factorySettings(context: Context): HotspotSettings {
+        check(isEnabled(context) == true) {
+            tr("Включите штатную точку доступа в настройках магнитолы.",
+                "Turn on the factory hotspot in the head-unit settings.")
+        }
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val configuration = runCatching {
+            wifi.javaClass.getMethod("getWifiApConfiguration").invoke(wifi) as? WifiConfiguration
+        }.getOrNull()
+        val ssid = configuration?.SSID
+        val password = configuration?.preSharedKey
+        check(configuration != null && configuration.allowedKeyManagement.get(WPA2_PSK) &&
+            !ssid.isNullOrBlank() && !password.isNullOrBlank() && !password.all { it == '*' }) {
+            tr("Прошивка не предоставила настройки WPA2 штатной точки доступа.",
+                "The firmware did not expose the factory hotspot's WPA2 settings.")
+        }
+        return HotspotSettings(ssid, password).also { it.validate() }
+    }
+
     /** True when the SoftAP reports WIFI_AP_STATE_ENABLED; null when the state cannot be read. */
     fun isEnabled(context: Context): Boolean? = try {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
