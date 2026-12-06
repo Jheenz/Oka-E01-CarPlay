@@ -1,5 +1,6 @@
 package com.coorlay.airplay
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -64,7 +65,7 @@ class AudioPacketCapture(
                     it.writeInt(streamType)
                     it.writeLong(System.currentTimeMillis())
                     it.flush()
-                    Log.i(TAG, "audio capture started type=$streamType file=${file.absolutePath}")
+                    if (BuildConfig.DEBUG) Log.i(TAG, "audio capture started type=$streamType file=${file.absolutePath}")
                 }
             } catch (error: Exception) {
                 Log.w(TAG, "audio capture could not open type=$streamType", error)
@@ -117,7 +118,7 @@ class AudioPacketCapture(
             Log.w(TAG, "audio capture close failed type=$streamType", error)
         } finally {
             if (output != null) {
-                Log.i(
+                if (BuildConfig.DEBUG) Log.i(
                     TAG,
                     "audio capture stopped type=$streamType packets=$packets " +
                         "bytes=$bytesWritten file=${file.absolutePath}",

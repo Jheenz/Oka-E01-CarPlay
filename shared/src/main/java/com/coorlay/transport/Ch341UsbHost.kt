@@ -1,5 +1,6 @@
 package com.coorlay.transport
 
+import com.coorlay.legacy.core.BuildConfig
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -222,7 +223,7 @@ class Ch341UsbSession internal constructor(
                 // The answer ended early: fewer status bytes than the worst case, or a packet the
                 // controller does not answer at all.
                 if (offset > 0 || allowEmpty) {
-                    Log.d(
+                    if (BuildConfig.DEBUG) Log.d(
                         TAG,
                         "bulk read ended early at $offset of $maxLength bytes " +
                             "(quiet-packet timeout of ${waitMillis}ms; accepted as end of answer)",
@@ -242,7 +243,7 @@ class Ch341UsbSession internal constructor(
             // The answer was shorter than the worst-case length the transport budgeted for: the
             // controller returned fewer status bytes than it had written bytes, or the stream
             // framing drifted off a packet boundary. Both are worth seeing in logcat.
-            Log.d(TAG, "bulk read answered $offset of $maxLength bytes (allowEmpty=$allowEmpty)")
+            if (BuildConfig.DEBUG) Log.d(TAG, "bulk read answered $offset of $maxLength bytes (allowEmpty=$allowEmpty)")
         }
         return data.copyOf(offset)
     }

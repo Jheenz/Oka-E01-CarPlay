@@ -1,5 +1,6 @@
 package com.coorlay.transport
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -60,14 +61,14 @@ class LockdownPairingClient(
                     isCancelled = isCancelled,
                 ).also {
                     pairRecord = it
-                    Log.i(
+                    if (BuildConfig.DEBUG) Log.i(
                         TAG,
                         "lockdown pair prepared hostId=uuid systemBuid=uuid " +
                             "deviceKey=${it.devicePublicKeyPem.size} deviceCert=${it.deviceCertificatePem.size} " +
                             "hostCert=${it.hostCertificatePem.size} rootCert=${it.rootCertificatePem.size}",
                     )
                 }
-                Log.i(TAG, "lockdown pair attempt=$attempt")
+                if (BuildConfig.DEBUG) Log.i(TAG, "lockdown pair attempt=$attempt")
                 val response = channel.request(pairRequest(label, record), stepTimeoutMillis(deadline))
                 checkCancelled(isCancelled)
                 when (val error = response.errorCodeOrNull()) {
@@ -79,7 +80,7 @@ class LockdownPairingClient(
                 }
             }
             if (pending) {
-                Log.i(TAG, "lockdown trust pending; reconnecting before retry")
+                if (BuildConfig.DEBUG) Log.i(TAG, "lockdown trust pending; reconnecting before retry")
                 waitForRetry(deadline, isCancelled)
             }
         }
@@ -143,7 +144,7 @@ class LockdownPairingClient(
         )
         checkCancelled(isCancelled)
         response.errorCodeOrNull()?.let { throw LockdownPairingException.RemoteError(it) }
-        Log.i(TAG, "lockdown UntrustedHostBUID set")
+        if (BuildConfig.DEBUG) Log.i(TAG, "lockdown UntrustedHostBUID set")
     }
 
     private fun getValue(

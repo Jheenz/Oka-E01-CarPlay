@@ -105,7 +105,7 @@ object DiagnosticLogExporter {
         }
         flush()
     }
-    private val OWN_TAGS = listOf(" coorlay", " xcertplay") // " xcertplay": tags of builds before 1.0.0
+    private val OWN_TAGS = listOf(" CarPlay:", " coorlay", " xcertplay")
 
     /** Reads at most [left] bytes: the firmware is still appending to the newest head-unit log. */
     private class BoundedInput(private val input: java.io.InputStream, private var left: Long) : java.io.InputStream() {
@@ -217,7 +217,7 @@ object DiagnosticLogExporter {
     fun save(context: Context, directory: File, bluetooth: BluetoothSnapshot?): File {
         require(directory.isDirectory) { tr("Папка не существует", "The folder does not exist") + ": ${directory.absolutePath}" }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
-        val destination = File(directory, "coorlay-$stamp.txt")
+        val destination = File(directory, "carplay-$stamp.txt")
         try {
             val output = FileOutputStream(destination)
             output.bufferedWriter(Charsets.UTF_8).use { writer ->

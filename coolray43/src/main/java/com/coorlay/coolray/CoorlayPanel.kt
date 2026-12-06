@@ -1,14 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Cockpit settings palette adapted from DiPlay/DiAuto; see docs/OKAVANGO-DEVELOPMENT.md.
 package com.coorlay.coolray
 
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.*
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -40,7 +41,8 @@ internal object CoorlayStyle {
     }
 }
 
-internal class CoorlayPanel(private val activity: Activity, title: String, subtitle: String = "") {
+internal class CoorlayPanel(private val activity: Activity, title: String, subtitle: String = "",
+    private val cockpit: Boolean = false) {
     private companion object {
         /** Room below the content for the OEM bar (it covers the screen's bottom edge). */
         const val BOTTOM_ROOM = 96
@@ -48,6 +50,9 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         const val FIELD_TITLE_ROOM = 48
     }
     private var backAction: (() -> Unit)? = null
+    private var backInPlace = false
+    private lateinit var headingTitle: TextView
+    private lateinit var headingSubtitle: TextView
     val dialog = object : Dialog(activity) {
         override fun onBackPressed() { goBack() }
     }
@@ -58,6 +63,12 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         setPadding(0, 0, dp(14), dp(BOTTOM_ROOM))
     }
     private val footer = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+    private val navigationRail = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(0xff11141c.toInt())
+        setPadding(dp(12), dp(18), dp(12), dp(18))
+        visibility = View.GONE
+    }
     private val scroll = ScrollView(activity).apply {
         isFillViewport = false
         // An always visible scrollbar and a fading edge show that more settings follow below.
@@ -69,29 +80,67 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         addView(body)
     }
     private fun dp(value: Int) = CoorlayStyle.dp(activity, value)
+    private val textColor get() = if (cockpit) 0xfff8fafc.toInt() else CoorlayStyle.TEXT
+    private val mutedColor get() = if (cockpit) 0xff94a3b8.toInt() else CoorlayStyle.MUTED
+    private val accentColor get() = if (cockpit) 0xff35d566.toInt() else CoorlayStyle.BLUE
+    private fun surface(active: Boolean = false, danger: Boolean = false): GradientDrawable {
+        if (!cockpit) return CoorlayStyle.surface(activity, active, danger)
+        return GradientDrawable().apply {
+            setColor(if (active) 0xff1a202c.toInt() else 0xff141923.toInt())
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1).coerceAtLeast(1),
+                if (danger) 0xffef4444.toInt() else if (active) accentColor else 0xff343b48.toInt())
+        }
+    }
+    private fun clickable(primary: Boolean = false, danger: Boolean = false): StateListDrawable {
+        if (!cockpit) return CoorlayStyle.clickable(activity, primary, danger)
+        fun fill(color: Int) = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(12).toFloat()
+        }
+        return StateListDrawable().apply {
+            val pressed = if (primary) 0xffcbd5e1.toInt() else 0xff2a3444.toInt()
+            addState(intArrayOf(android.R.attr.state_pressed), fill(pressed))
+            addState(intArrayOf(android.R.attr.state_focused), fill(pressed))
+            addState(intArrayOf(android.R.attr.state_selected), surface(active = true, danger = danger))
+            addState(intArrayOf(), if (primary) fill(0xfff8fafc.toInt()) else surface(danger = danger))
+        }
+    }
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val root = FrameLayout(activity).apply { setBackgroundColor(Color.rgb(9, 16, 26)) }
-        root.addView(Wallpaper(activity), FrameLayout.LayoutParams(-1, -1))
+        val root = FrameLayout(activity).apply {
+            setBackgroundColor(if (cockpit) 0xff0b0e14.toInt() else Color.rgb(9, 16, 26))
+        }
+        if (!cockpit || CoorlayWallpaper.isCustom(activity))
+            root.addView(Wallpaper(activity), FrameLayout.LayoutParams(-1, -1))
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(28), dp(18), dp(28), dp(16))
         }
         val metrics = activity.resources.displayMetrics
-        root.addView(column, FrameLayout.LayoutParams(minOf(metrics.widthPixels, dp(1496)), -1, Gravity.CENTER))
+        if (cockpit) {
+            val layout = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            layout.addView(navigationRail, LinearLayout.LayoutParams(dp(180), -1))
+            layout.addView(column, LinearLayout.LayoutParams(0, -1, 1f))
+            root.addView(layout, FrameLayout.LayoutParams(-1, -1))
+        } else root.addView(column, FrameLayout.LayoutParams(minOf(metrics.widthPixels, dp(1496)), -1, Gravity.CENTER))
         val header = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val brand = SpannableString("coorlay  /  $title").apply {
-            setSpan(ForegroundColorSpan(0xffff3c4e.toInt()), 4, 7, 0)
+        if (cockpit && CoorlayWallpaper.isCustom(activity)) {
+            header.background = surface()
+            header.setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        heading.addView(label(brand, 28f, true))
-        if (subtitle.isNotEmpty()) heading.addView(label(subtitle, 15f).apply { setPadding(0, dp(4), 0, 0) })
+        val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        headingTitle = label("", 28f, true)
+        headingSubtitle = label("", 15f).apply { setPadding(0, dp(4), 0, 0) }
+        heading.addView(headingTitle)
+        heading.addView(headingSubtitle)
+        setHeading(title, subtitle)
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         // Actions sit in the header: on the head unit the OEM climate/app bar covers the screen's
         // bottom edge, where a footer row was hidden.
         header.addView(footer, LinearLayout.LayoutParams(-2, -2))
-        header.addView(button(tr("‹  Назад", "‹  Back")) { goBack() }.apply { setSingleLine(true) },
+        header.addView(button(tr("<  Назад", "<  Back")) { goBack() }.apply { setSingleLine(true) },
             LinearLayout.LayoutParams(-2, dp(54)).apply { leftMargin = dp(10) })
         column.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(20) })
         column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -162,17 +211,45 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         })
     }
     fun close() = dialog.dismiss()
-    fun backTo(action: () -> Unit) { backAction = action }
-    private fun goBack() { close(); backAction?.invoke() }
+    fun backTo(action: () -> Unit) { backAction = action; backInPlace = false }
+    fun backToInPlace(action: (() -> Unit)?) { backAction = action; backInPlace = action != null }
+    private fun goBack() {
+        if (!backInPlace) close()
+        backAction?.invoke()
+    }
+    fun setHeading(title: String, subtitle: String) {
+        headingTitle.text = "CarPlay  /  $title"
+        headingSubtitle.text = subtitle
+        headingSubtitle.visibility = if (subtitle.isEmpty()) View.GONE else View.VISIBLE
+    }
+    fun clearContent() {
+        body.requestFocus()
+        body.removeAllViews()
+        footer.removeAllViews()
+        scroll.scrollTo(0, 0)
+    }
+    fun navigation(entries: List<Pair<String, () -> Unit>>, selected: Int) {
+        check(cockpit)
+        navigationRail.visibility = View.VISIBLE
+        navigationRail.removeAllViews()
+        entries.forEachIndexed { index, (title, action) ->
+            navigationRail.addView(button(title) { action() }.apply {
+                textSize = 15f
+                isSelected = index == selected
+                setSingleLine(true)
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+        }
+    }
     fun label(text: CharSequence, size: Float = 16f, strong: Boolean = false) = TextView(activity).apply {
         this.text = text; textSize = size
-        setTextColor(if (strong) CoorlayStyle.TEXT else CoorlayStyle.MUTED)
+        setTextColor(if (strong) textColor else mutedColor)
         if (strong) typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
     fun button(text: String, primary: Boolean = false, danger: Boolean = false, action: () -> Unit) = Button(activity).apply {
         this.text = text; textSize = 18f; isAllCaps = false
-        setTextColor(if (danger) 0xffffaab6.toInt() else CoorlayStyle.TEXT)
-        background = CoorlayStyle.clickable(activity, primary, danger)
+        setTextColor(if (cockpit && primary) Color.BLACK else if (danger)
+            0xffffaab6.toInt() else textColor)
+        background = clickable(primary, danger)
         setPadding(dp(20), dp(8), dp(20), dp(8)); minimumHeight = dp(52)
         setOnClickListener { action() }
     }
@@ -182,7 +259,7 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
     }
     fun section(title: String, parent: LinearLayout = body): LinearLayout {
         val card = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL; background = CoorlayStyle.surface(activity)
+            orientation = LinearLayout.VERTICAL; background = surface()
             setPadding(dp(24), dp(18), dp(24), dp(20))
         }
         card.addView(label(title, 22f, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
@@ -192,8 +269,8 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
     fun field(parent: LinearLayout, title: String, value: String, password: Boolean = false): EditText {
         parent.addView(label(title, 15f), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12); bottomMargin = dp(6) })
         return EditText(activity).apply {
-            setSingleLine(true); textSize = 19f; setTextColor(CoorlayStyle.TEXT); setHintTextColor(CoorlayStyle.MUTED)
-            background = CoorlayStyle.clickable(activity)
+            setSingleLine(true); textSize = 19f; setTextColor(textColor); setHintTextColor(mutedColor)
+            background = clickable()
             setPadding(dp(16), dp(10), dp(16), dp(10))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 if (password) android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -221,13 +298,13 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
             isChecked = checked; contentDescription = title; switchMinWidth = dp(64)
             textOn = ""; textOff = ""
             thumbDrawable = GradientDrawable().apply {
-                setColor(CoorlayStyle.TEXT); cornerRadius = dp(14).toFloat(); setSize(dp(26), dp(26))
+                setColor(if (cockpit) Color.WHITE else CoorlayStyle.TEXT); cornerRadius = dp(14).toFloat(); setSize(dp(26), dp(26))
             }
             trackDrawable = StateListDrawable().apply {
                 fun track(color: Int) = GradientDrawable().apply {
                     setColor(color); cornerRadius = dp(14).toFloat(); setSize(dp(64), dp(28))
                 }
-                addState(intArrayOf(android.R.attr.state_checked), track(0xff167eb7.toInt()))
+                addState(intArrayOf(android.R.attr.state_checked), track(if (cockpit) accentColor else 0xff167eb7.toInt()))
                 addState(intArrayOf(), track(0xff465163.toInt()))
             }
         }
@@ -236,17 +313,30 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         parent.addView(row, LinearLayout.LayoutParams(-1, -2))
         return control
     }
-    fun card(title: String, description: String, kind: Int? = null, action: () -> Unit): LinearLayout = LinearLayout(activity).apply {
+    fun card(title: String, description: String, kind: Int? = null, close: Boolean = true, action: () -> Unit): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(24), dp(20), dp(24), dp(20)); background = CoorlayStyle.clickable(activity)
+        setPadding(dp(24), dp(20), dp(24), dp(20)); background = clickable()
         minimumHeight = dp(112)
         isClickable = true; isFocusable = true; contentDescription = "$title. $description"
-        if (kind != null) addView(Symbol(activity, kind), LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(18) })
+        if (kind != null) {
+            val icon = when (kind) {
+                0 -> R.drawable.ic_settings_wallpaper
+                2 -> R.drawable.ic_settings_wifi
+                4 -> R.drawable.ic_settings_diagnostics
+                6 -> R.drawable.ic_settings_vehicle
+                else -> null
+            }
+            val symbol = if (icon == null) Symbol(activity, kind, accentColor) else ImageView(activity).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(accentColor)
+            }
+            addView(symbol, LinearLayout.LayoutParams(dp(46), dp(46)).apply { rightMargin = dp(18) })
+        }
         val labels = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        labels.addView(label("$title  ›", 23f, true))
+        labels.addView(label("$title  >", 23f, true))
         if (description.isNotEmpty()) labels.addView(label(description, 15f).apply { setPadding(0, dp(8), 0, 0) })
         addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-        setOnClickListener { close(); action() }
+        setOnClickListener { if (close) this@CoorlayPanel.close(); action() }
     }
     fun item(title: String, description: String = "", action: () -> Unit) {
         body.addView(card(title, description, action = action), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
@@ -272,7 +362,7 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(14), dp(20), dp(14)); minimumHeight = dp(64)
-            background = CoorlayStyle.clickable(activity); isClickable = true; isFocusable = true
+            background = clickable(); isClickable = true; isFocusable = true
             isSelected = selected
             setOnClickListener { action() }
         }
@@ -280,7 +370,7 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         labels.addView(label(title, 19f, true))
         if (description.isNotEmpty()) labels.addView(label(description, 15f).apply { setPadding(0, dp(4), 0, 0) })
         row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
-        val mark = label(markText, 17f, true).apply { setTextColor(CoorlayStyle.BLUE) }
+        val mark = label(markText, 17f, true).apply { setTextColor(accentColor) }
         row.addView(mark)
         row.tag = mark
         chosen(row, selected)
@@ -293,9 +383,9 @@ internal class CoorlayPanel(private val activity: Activity, title: String, subti
         (row.tag as? View)?.visibility = if (selected) View.VISIBLE else View.INVISIBLE
     }
 
-    private class Symbol(context: Context, private val kind: Int) : View(context) {
+    private class Symbol(context: Context, private val kind: Int, color: Int) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = CoorlayStyle.BLUE; style = Paint.Style.STROKE; strokeWidth = 3f
+            this.color = color; style = Paint.Style.STROKE; strokeWidth = 3f
             strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         }
         private val path = Path()

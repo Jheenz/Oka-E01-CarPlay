@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UsbRecoveryPolicyTest {
+    @Test fun attachmentDoesNotRestartAControllerWhileWiredRecoveryIsStarting() {
+        assertFalse(shouldStartUsbOnAttach(false, false, 4, 4))
+        assertFalse(shouldStartUsbOnAttach(true, false, -1, 4))
+        assertFalse(shouldStartUsbOnAttach(false, true, -1, 4))
+        assertTrue(shouldStartUsbOnAttach(false, false, 3, 4))
+    }
+
     @org.junit.Test fun silentNcmStartupCanRecoverWithinTheExistingRetryBudget() {
         val policy = UsbRecoveryPolicy()
         assertEquals(2000L, policy.request("USB NCM data path did not start within 60s"))

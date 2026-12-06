@@ -1,5 +1,6 @@
 package com.coorlay.transport
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 import java.io.Closeable
 import java.util.ArrayDeque
@@ -92,7 +93,7 @@ class Iap2UsbMuxHost private constructor(
         flags: Int,
         payload: ByteArray,
     ) {
-        if (payload.size > 512) Log.i("coorlay-usb", "usbmux TX source=$sourcePort destination=$destinationPort bytes=${payload.size} seq=$sequence ack=$acknowledgement")
+        if (BuildConfig.DEBUG && payload.size > 512) Log.i("coorlay-usb", "usbmux TX source=$sourcePort destination=$destinationPort bytes=${payload.size} seq=$sequence ack=$acknowledgement")
         val tcp = ByteArray(TCP_HEADER_BYTES + payload.size)
         putU16(tcp, 0, sourcePort)
         putU16(tcp, 2, destinationPort)
@@ -149,16 +150,16 @@ class Iap2UsbMuxHost private constructor(
                         "length=${reply.length} version=${reply.word8}",
                 )
             }
-            Log.i("coorlay-usb", "discarding stale usbmux TCP frame before version reply")
+            if (BuildConfig.DEBUG) Log.i("coorlay-usb", "discarding stale usbmux TCP frame before version reply")
         }
-        Log.i("coorlay-usb", "usbmux version accepted: ${reply.word8}")
+        if (BuildConfig.DEBUG) Log.i("coorlay-usb", "usbmux version accepted: ${reply.word8}")
         // iOS can append four bytes outside the version reply's declared length (issue #100).
         // No traffic for this host is expected before SETUP. Discard only the already-buffered
         // handshake remainder here, so it cannot become the next TCP frame's header. Normal
         // frame reads continue to retain partial and coalesced TCP data.
         synchronized(stateLock) {
             if (receiveBuffer.isNotEmpty()) {
-                Log.i("coorlay-usb", "discarding ${receiveBuffer.size} USBMUX handshake trailer bytes")
+                if (BuildConfig.DEBUG) Log.i("coorlay-usb", "discarding ${receiveBuffer.size} USBMUX handshake trailer bytes")
                 receiveBuffer = ByteArray(0)
             }
         }
@@ -183,7 +184,7 @@ class Iap2UsbMuxHost private constructor(
                     if (receiveBuffer.size >= length) {
                         // LIVI only trusts the length field on receive: iPhone replies do not
                         // carry the 0xFEEDFACE word in the header's fourth field.
-                        Log.i(
+                        if (BuildConfig.DEBUG) Log.i(
                             "coorlay-usb",
                             "usbmux rx proto=${readU32(receiveBuffer, 0)} length=$length word8=0x" +
                                 readU32(receiveBuffer, 8).toUInt().toString(16),
@@ -257,7 +258,7 @@ class Iap2UsbMuxHost private constructor(
             throw IphoneUsbException.Protocol("Invalid USBMUX TCP header length")
         }
         val destinationPort = readU16(frame, offset + 2)
-        if (length == tcpHeaderBytes) Log.i("coorlay-usb", "usbmux TCP control destination=$destinationPort flags=${frame[13].toInt() and 0xff} ack=${readU32(frame, 8)} window=${readU16(frame, 14)}")
+        if (BuildConfig.DEBUG && length == tcpHeaderBytes) Log.i("coorlay-usb", "usbmux TCP control destination=$destinationPort flags=${frame[13].toInt() and 0xff} ack=${readU32(frame, 8)} window=${readU16(frame, 14)}")
         val connection = synchronized(stateLock) { connections[destinationPort] } ?: return
         connection.onPacket(
             flags = frame[offset + 13].toInt() and 0xff,

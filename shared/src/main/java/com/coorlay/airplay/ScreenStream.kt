@@ -1,5 +1,6 @@
 package com.coorlay.airplay
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 import java.io.Closeable
 import java.io.InputStream
@@ -160,7 +161,7 @@ class ScreenStream(
                 frameCounter.incrementAndGet()
                 val decrypted = System.nanoTime()
                 if (firstFrameLogged.compareAndSet(false, true)) {
-                    Log.i(
+                    if (BuildConfig.DEBUG) Log.i(
                         TAG,
                         "video first decrypted frame sealed=$bodySize plain=$length " +
                         "head=${payload.copyOf(minOf(length, 16)).hexPrefix(16)}",
@@ -173,7 +174,7 @@ class ScreenStream(
             }
             OP_VIDEO_CONFIG -> {
                 val (codec, codecData) = ScreenCodec.detectConfig(body.copyOf(bodySize))
-                Log.i(TAG, "video codec config codec=$codec body=$bodySize data=${codecData.size}")
+                if (BuildConfig.DEBUG) Log.i(TAG, "video codec config codec=$codec body=$bodySize data=${codecData.size}")
                 listener.onCodec(codec)
                 listener.onConfig(codecData)
             }

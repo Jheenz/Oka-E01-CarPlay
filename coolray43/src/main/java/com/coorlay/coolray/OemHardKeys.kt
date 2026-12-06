@@ -22,14 +22,17 @@ import java.util.concurrent.Executors
 internal class OemHardKeys(
     context: Context,
     private val report: (String) -> Unit,
+    private val component: ComponentName? = null,
     private val onKey: (keyCode: Int, action: Int) -> Unit,
 ) : Closeable {
     private val app = context.applicationContext
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "coorlay-hardkey-binder").apply { isDaemon = true }
     }
+    private val lifecycleLock = Any()
     @Volatile private var remote: IBinder? = null
     @Volatile private var bound = false
+    @Volatile private var closed = false
 
     private val callback = object : Binder() {
         init { attachInterface(null, KEY_DESCRIPTOR) }
@@ -47,8 +50,11 @@ internal class OemHardKeys(
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            remote = binder
-            if (binder != null) worker.execute { request(binder, TRANSACTION_REQUEST, "register") }
+            synchronized(lifecycleLock) {
+                if (closed) return
+                remote = binder
+                if (binder != null) worker.execute { request(binder, TRANSACTION_REQUEST, "register") }
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -60,7 +66,8 @@ internal class OemHardKeys(
     /** Binds the stock key service; false when this firmware does not provide it. */
     fun start(): Boolean {
         bound = try {
-            app.bindService(Intent(ACTION), connection, Context.BIND_AUTO_CREATE)
+            app.bindService(Intent(ACTION).apply { this@OemHardKeys.component?.let { setComponent(it) } },
+                connection, Context.BIND_AUTO_CREATE)
         } catch (error: Exception) {
             report("HARDKEY bind failed: ${error.javaClass.simpleName}: ${error.message}")
             false
@@ -75,7 +82,7 @@ internal class OemHardKeys(
         try {
             data.writeInterfaceToken(REQUEST_DESCRIPTOR)
             data.writeStrongBinder(callback)
-            binder.transact(code, data, reply, 0)
+            check(binder.transact(code, data, reply, 0)) { "HardKey transaction was not handled" }
             reply.readException()
             report("HARDKEY $label ok")
         } catch (error: Exception) {
@@ -87,13 +94,18 @@ internal class OemHardKeys(
     }
 
     override fun close() {
-        val binder = remote
-        remote = null
-        if (binder != null) worker.execute { request(binder, TRANSACTION_UNREQUEST, "unregister") }
-        worker.shutdown()
+        synchronized(lifecycleLock) {
+            if (closed) return
+            closed = true
+            val binder = remote
+            remote = null
+            if (binder != null) worker.execute { request(binder, TRANSACTION_UNREQUEST, "unregister") }
+            worker.shutdown()
+        }
         if (bound) {
             bound = false
-            try { app.unbindService(connection) } catch (_: Exception) { }
+            try { app.unbindService(connection) }
+            catch (error: Exception) { report("HARDKEY unbind failed: ${error.javaClass.simpleName}: ${error.message}") }
         }
     }
 

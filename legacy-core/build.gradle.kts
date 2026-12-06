@@ -18,6 +18,7 @@ extensions.configure<com.android.build.api.dsl.LibraryExtension> {
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "23.2.8568313"
+    buildFeatures { buildConfig = true }
     defaultConfig {
         minSdk = 18
         multiDexEnabled = true

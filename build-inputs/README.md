@@ -1,40 +1,47 @@
-# build-inputs — ключи для сборки (в репозиторий не входят)
+# Local build inputs
 
-Сборка `coolray43` проверяет наличие этих файлов (задача `verifyAuthentication`)
-и без них останавливается:
+## APK signing
 
-```text
-build-inputs/
-├── runtime-assets/
-│   └── offline-mfi/
-│       ├── identity.pk8      # закрытый ключ аксессуара MFi (PKCS#8)
-│       └── certificate.p7b   # сертификат аксессуара (PKCS#7)
-└── signing/
-    ├── coorlay.keystore      # ключ подписи APK
-    └── signing.properties    # пароли и alias ключа подписи
+The release variant uses its own PKCS#12 key with APK Signature Scheme v1 and v2
+enabled. The default signing directory is `~/.android/okavango-carplay-release/`
+with `release.p12` and `release-signing.properties`. Use the same key for
+future updates to `com.okavango.carplay`. Keep the directory owner-only and
+store an encrypted backup of the key and its credentials.
+
+To use a different location, set `OKAVANGO_RELEASE_STORE_FILE` and
+`OKAVANGO_RELEASE_SIGNING_PROPERTIES` to paths outside the repository. The private
+properties file supplies `storePassword`, `keyAlias` and `keyPassword`. Keep it
+and the keystore out of Git and release uploads. Release packaging requires both.
+
+The debug variant retains the separate development signing configuration. It
+reads the ignored `build-inputs/signing/okavango-dev.keystore` and
+`build-inputs/signing/signing.properties`, with optional overrides through
+`COORLAY_SIGNING_STORE_FILE` and `COORLAY_SIGNING_PROPERTIES`.
+
+## Wired accessory provisioning
+
+APK signing and accessory authentication are separate. Set
+`COORLAY_AUTH_ASSETS_DIR` only when approved to include the identity in the
+intended APK. Point it to a private directory outside the repository containing
+`offline-mfi/identity.pk8` and `offline-mfi/certificate.p7b`. Those inputs are
+packaged into the APK, so anyone with that APK can extract them. Keep
+`COORLAY_AUTH_ASSETS_DIR` unset for host validation and E01 smoke testing without
+accessory credentials.
+
+Distribution requires clearance for every bundled asset and for the chosen
+authentication provisioning. See the
+[third-party notices](../docs/upstream/THIRD_PARTY_NOTICES.md).
+
+## Build and verify
+
+With the Android SDK and NDK installed, run:
+
+```sh
+bash ./gradlew test lint lintRelease :coolray43:assembleRelease
 ```
 
-Обе папки внесены в `.gitignore`. Не добавляйте ключи в коммиты, issues и pull requests.
-
-**MFi.** Экспериментальные ключи аксессуара взяты из оригинального репозитория
-[DiPlay](https://github.com/shihabal3amri/DiPlay) (они входят в его публичный preview APK).
-Это не ключи, выданные Apple для этого проекта; см. раздел «Ключи» в [README](../README.md).
-
-**Подпись APK.** `signing.properties` — обычный файл свойств:
-
-```properties
-storePassword=...
-keyAlias=...
-keyPassword=...
-```
-
-Без `signing.properties` используются пароли debug keystore (`android` / `androiddebugkey`),
-так что для своей сборки можно просто положить `~/.android/debug.keystore` под именем
-`coorlay.keystore`. Официальные APK coorlay подписаны ключом автора; APK с другой подписью
-не установится поверх них — сначала удалите установленную версию.
-
-Вместо этих путей можно задать переменные окружения:
-
-- `COORLAY_AUTH_ASSETS_DIR` — папка, внутри которой лежит `offline-mfi/`;
-- `COORLAY_SIGNING_STORE_FILE` — путь к keystore;
-- `COORLAY_SIGNING_PROPERTIES` — путь к файлу с паролями.
+The release APK is written to
+`coolray43/build/outputs/apk/release/coolray43-release.apk`. Verify it with
+`apksigner verify --min-sdk-version 22 --verbose --print-certs` and
+`aapt dump badging` from Android SDK Build Tools before copying it to the
+versioned filename `Oka-E01-CarPlay-v1.0.0.apk`.

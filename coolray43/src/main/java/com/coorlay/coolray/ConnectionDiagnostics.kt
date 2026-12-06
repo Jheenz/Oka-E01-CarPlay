@@ -30,7 +30,7 @@ object ConnectionDiagnostics {
     fun usb(context: Context): List<String> {
         val result = mutableListOf<String>()
         val preferences = context.getSharedPreferences("coolray43", Context.MODE_PRIVATE)
-        result += "coorlay detailed journal=${preferences.getBoolean(DETAILED_LOGS, BuildConfig.DETAILED_LOGS_DEFAULT)}"
+        result += "CarPlay detailed journal=${preferences.getBoolean(DETAILED_LOGS, BuildConfig.DETAILED_LOGS_DEFAULT)}"
         try {
             val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
             val devices = manager.deviceList.values.sortedBy { it.deviceId }
@@ -93,11 +93,11 @@ object ConnectionDiagnostics {
         val preferences = context.getSharedPreferences("coolray43", Context.MODE_PRIVATE)
         val entered = preferences.getString("password", "").orEmpty()
         val ssid = preferences.getString("ssid", "").orEmpty()
-        result += "coorlay hotspot mode=" + if (hotspotMode(preferences)) "MANUAL" else "WIFI_P2P"
+        result += "CarPlay hotspot mode=" + if (hotspotMode(preferences)) "MANUAL" else "WIFI_P2P"
         val p2p = com.coorlay.network.WifiP2pGroupManager
         result += "Wi-Fi Direct: P2P enabled=${p2p.p2pEnabled(context) ?: "unknown"}; group created before=${p2p.workedBefore(context) ?: "never tried"}"
         result += WifiDirectReadiness.describe(context, preferences)
-        result += "coorlay configured SSID=$ssid; credential characters=${entered.length}; UTF8 bytes=${entered.toByteArray(Charsets.UTF_8).size}; edge whitespace=${entered != entered.trim()}; nonASCII=${entered.any { it.code !in 32..126 }}"
+        result += "CarPlay configured SSID=$ssid; credential characters=${entered.length}; UTF8 bytes=${entered.toByteArray(Charsets.UTF_8).size}; edge whitespace=${entered != entered.trim()}; nonASCII=${entered.any { it.code !in 32..126 }}"
         try {
             val manager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
             result += "Wi-Fi Android state=${manager.wifiState}; enabled=${manager.isWifiEnabled}"
@@ -133,7 +133,7 @@ object ConnectionDiagnostics {
     fun platform(context: Context): List<String> {
         val pm = context.packageManager
         return listOf(
-            "coorlay ${BuildConfig.VERSION_NAME}; Android ${Build.VERSION.RELEASE}; API ${Build.VERSION.SDK_INT}; ${Build.CPU_ABI}",
+            "CarPlay ${BuildConfig.VERSION_NAME}; Android ${Build.VERSION.RELEASE}; API ${Build.VERSION.SDK_INT}; ${Build.CPU_ABI}",
             "Head unit ${Build.MANUFACTURER}/${Build.MODEL}; board=${Build.BOARD}; firmware=${Build.DISPLAY}; locale=${java.util.Locale.getDefault()}",
             "Android features: USB host=${pm.hasSystemFeature("android.hardware.usb.host")}; " +
                 "Bluetooth=${pm.hasSystemFeature("android.hardware.bluetooth")}; Wi-Fi Direct=${pm.hasSystemFeature("android.hardware.wifi.direct")}",

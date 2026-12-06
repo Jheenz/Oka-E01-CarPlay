@@ -1,5 +1,6 @@
 package com.coorlay.media
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 
 /** Five-second video counters that separate network/iPhone gaps from decoder throughput. */
@@ -92,7 +93,7 @@ internal class VideoStats(
         ) + " longGaps=%d longGapMax=%dms sinceLastFrame=%dms".format(longGaps, maxLongGapNs / 1_000_000,
             if (lastArrivalNs == 0L) -1 else (now - lastArrivalNs) / 1_000_000) + decodeSummary()
         TouchLatencyProbe.maxSendNs = 0
-        if (logcat) Log.i(TAG, line)
+        if (BuildConfig.DEBUG && logcat) Log.i(TAG, line)
         windowStartNs = now
         received = 0; rendered = 0; recoveries = 0; bytes = 0; maxArrivalGapNs = 0; longGaps = 0; maxLongGapNs = 0
         touchSamples = 0; touchLatencySumNs = 0; maxTouchLatencyNs = 0

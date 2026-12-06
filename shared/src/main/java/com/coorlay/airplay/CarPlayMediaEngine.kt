@@ -1,5 +1,6 @@
 package com.coorlay.airplay
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 import com.coorlay.transport.BlockingDuplexByteStream
 import java.io.Closeable
@@ -92,7 +93,7 @@ class CarPlayMediaEngine(
     override fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? {
         val key = outputKey(session, stream) ?: return null
         val streamKey = StreamKey(session, type)
-        Log.i(TAG, "airplay screen key connectionID=${unsignedPlistDecimal(stream["streamConnectionID"])}")
+        if (BuildConfig.DEBUG) Log.i(TAG, "airplay screen key connectionID=${unsignedPlistDecimal(stream["streamConnectionID"])}")
         val peer = session.remoteAddress ?: return null
         val screen = ScreenStream(key, peer, session::logDebug, videoDecryptorFactory?.invoke(key))
         sink.setVideoDiagnosticHandler(type) {
@@ -155,7 +156,7 @@ class CarPlayMediaEngine(
             type,
             audioType,
         )
-        Log.i(
+        if (BuildConfig.DEBUG) Log.i(
             TAG,
             "airplay audio format type=$type audioType=$audioType codec=${format.codec} " +
                 "rate=${format.sampleRate} channels=${format.channels} " +

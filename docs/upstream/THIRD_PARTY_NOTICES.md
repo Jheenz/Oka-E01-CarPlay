@@ -12,11 +12,16 @@ Upstream credits [LIVI](https://github.com/f-io/LIVI) and [Showcase](https://git
 
 ## CarPlay icon
 
-The unmodified icon was obtained from Apple's developer site at:
+The green artwork was sourced from MarioZero99's DiPlay-Geely-E01 project,
+whose notices identify the original icon as coming from Apple's developer site:
+
+https://github.com/MarioZero99/DiPlay-Geely-E01/blob/473fdc8b78b4104a0f8ee200765ae2b599d1cc7d/docs/THIRD_PARTY_NOTICES.md
+
+Source artwork:
 
 https://developer.apple.com/assets/elements/icons/carplay/carplay-96x96_2x.png
 
-CarPlay and the CarPlay icon are Apple Inc. marks/assets. This asset is not covered by the project's open-source code license. Its use here does not imply Apple approval or certification.
+CarPlay and the CarPlay icon are Apple Inc. marks/assets. The Android launcher uses density-scaled copies and the CarPlay return tile uses a 256 × 256 copy. This asset is not covered by the project's open-source code license. Its use here does not imply Apple approval or certification.
 
 ## Runtime dependencies
 

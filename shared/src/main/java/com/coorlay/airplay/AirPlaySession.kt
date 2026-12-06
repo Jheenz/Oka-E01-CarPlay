@@ -1,5 +1,6 @@
 package com.coorlay.airplay
 
+import com.coorlay.legacy.core.BuildConfig
 import android.util.Log
 import com.coorlay.mfi.MfiAuthenticator
 import com.coorlay.transport.BlockingDuplexByteStream
@@ -213,7 +214,7 @@ class AirPlaySession(
         if (sent) com.coorlay.media.TouchLatencyProbe.onTouchSent(sendStartNs, System.nanoTime() - sendStartNs)
         if (sent && firstTouchSendLogged.compareAndSet(false, true)) {
             val first = scaled.firstOrNull()
-            Log.i(
+            if (BuildConfig.DEBUG) Log.i(
                 TAG,
                 "airplay touch report sent contacts=${scaled.size} first=" +
                     "(${first?.x},${first?.y},down=${first?.down}) report=${report.toHexString()}",
@@ -428,7 +429,7 @@ class AirPlaySession(
                     }
                     debugLog("airplay /info request=$requestInfo")
                 }
-                Log.i(
+                if (BuildConfig.DEBUG) Log.i(
                     TAG,
                     "airplay /info features=${info["features"]} " +
                         "audioFormats=${(info["audioFormats"] as? List<*>)?.size ?: 0} " +
@@ -469,7 +470,7 @@ class AirPlaySession(
         // Lines for the UI reach logcat sanitized through the listener; a raw copy here put packet bodies into
         // the firmware's KC2Log (2026-10-09). Only lines kept out of the UI are written here, sanitized.
         if (!uiVisible) {
-            Log.i(TAG, message.replace(LOGCAT_SECRET, "$1=[redacted]").replace(LOGCAT_LONG_HEX, "[redacted]"))
+            if (BuildConfig.DEBUG) Log.i(TAG, message.replace(LOGCAT_SECRET, "$1=[redacted]").replace(LOGCAT_LONG_HEX, "[redacted]"))
             return
         }
         try {

@@ -1,5 +1,6 @@
 package com.coorlay.network
 
+import com.coorlay.legacy.core.BuildConfig
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
@@ -78,7 +79,7 @@ class CarPlayVpnService : VpnService() {
         onDiagnostic: (String) -> Unit = {},
     ): AttachResult {
         if (active.get()) {
-            Log.i(TAG, "replacing stale NCM/VPN attachment")
+            if (BuildConfig.DEBUG) Log.i(TAG, "replacing stale NCM/VPN attachment")
             releaseLocked()
         }
         active.set(true)
@@ -136,7 +137,7 @@ class CarPlayVpnService : VpnService() {
         diagnostic: (String) -> Unit = {},
     ): AttachResult {
         if (active.get()) {
-            Log.i(TAG, "replacing stale local-only Wi-Fi attachment")
+            if (BuildConfig.DEBUG) Log.i(TAG, "replacing stale local-only Wi-Fi attachment")
             releaseLocked()
         }
         active.set(true)
@@ -221,7 +222,7 @@ class CarPlayVpnService : VpnService() {
         try {
             while (active.get()) {
                 val socket: Socket = server.accept()
-                Log.i(TAG, "airplay connection accepted from ${socket.remoteSocketAddress}")
+                if (BuildConfig.DEBUG) Log.i(TAG, "airplay connection accepted from ${socket.remoteSocketAddress}")
                 attachment?.diagnostic?.invoke("AirPlay connection accepted from ${socket.remoteSocketAddress}")
                 attachment?.listener?.let { listener -> runCatching { listener.onConnectionAccepted() } }
                 socket.tcpNoDelay = true

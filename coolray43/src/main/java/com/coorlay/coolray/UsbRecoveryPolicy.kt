@@ -1,5 +1,9 @@
 package com.coorlay.coolray
 
+internal fun shouldStartUsbOnAttach(
+    controllerPresent: Boolean, pendingVpn: Boolean, startingWiredGeneration: Int, generation: Int,
+): Boolean = !controllerPresent && !pendingVpn && startingWiredGeneration != generation
+
 /** Bounded recovery for USB disappearance; permission and authentication errors remain visible. */
 internal class UsbRecoveryPolicy {
     private var attempts = 0

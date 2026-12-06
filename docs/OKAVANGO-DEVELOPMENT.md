@@ -1,14 +1,26 @@
 # Okavango E01 development
 
-The branch `okavango/e01-wired-baseline` starts at Coorlay commit `2575a9a0c3f08c5c7c815103ac573d12f68a2ff8`. The development application is `com.okavango.carplay.dev` (CarPlay Dev). Mario’s DiPlay-Geely-E01 commit `473fdc8b78b4104a0f8ee200765ae2b599d1cc7d` is the E01 reference. See [Coorlay’s LICENSE](../LICENSE) and [upstream notices](upstream/THIRD_PARTY_NOTICES.md).
+The branch `okavango/e01-wired-baseline` starts at Coorlay commit `2575a9a0c3f08c5c7c815103ac573d12f68a2ff8`. The development application is `com.okavango.carplay.dev` (CarPlay). Mario’s DiPlay-Geely-E01 commit `473fdc8b78b4104a0f8ee200765ae2b599d1cc7d` is the E01 reference. See [Coorlay’s LICENSE](../LICENSE) and [upstream notices](upstream/THIRD_PARTY_NOTICES.md).
 
 ## E01 vehicle integration
 
 The Android media-key adapter follows DiPlay's steering-wheel mapping and live-session ownership
 approach: Next, Previous and Rewind are claimed only while video and an AirPlay session are active.
-The media-button receiver is released when the session ends. The E01's physical wheel has not yet
-been shown to deliver these Android keys to this app; parked validation is required and HardKey
-integration remains disabled. Source reference: DiPlay-Geely-E01 at the commit above,
+The media-button receiver is released when the session ends. The physical wheel did not deliver
+these Android keys during parked testing. The separately approved E01 HardKey adapter binds the
+factory service only while a CarPlay session is live and the wheel setting is enabled; it forwards
+the observed media keys and unregisters on disconnect. Factory logs showed codes
+163 and 165 with action 1 on press and 0 on release. In parked testing the adapter registered,
+received these callbacks and sent both commands; the driver confirmed both buttons worked.
+The listener unregistered on disconnect and registered again on reconnect; the driver confirmed
+both buttons worked after reconnection and factory audio and wheel controls worked while
+disconnected. A later passive test identified the pushable center lever as key 267; the factory
+reported action 2 after approximately 1.5 seconds, but did not show that action being dispatched
+to listeners. During parked testing, a short press toggled play/pause and a two-second hold
+opened Siri; the driver requested a shorter hold. The installed update uses 1.5 seconds but has
+not yet been tested on the vehicle. The next update uses 0.75 seconds. The factory still receives its own key events, including any
+cluster OK action. Source reference:
+DiPlay-Geely-E01 at the commit above,
 `CarPlayMediaKeyMapper.kt` and `HeadUnitMediaButtons.kt` (GPL-3.0).
 
 The existing fullscreen display selection uses the actual viewport, with 1920 × 720 as the E01
@@ -17,8 +29,12 @@ playback state through DiPlay's instrument-server and extraservice endpoints, ra
 update per two seconds. It releases the card on disconnect and does not claim it while another
 source owns the audio. The reference Xingrui bridge deliberately sends an HTTP placeholder instead
 of artwork; this port therefore does **not** display album art on the cluster. Coorlay's current
-receiver retains an artwork transfer ID but has no artwork-data callback. Neither cluster artwork
-nor the E01 media-card behavior has been validated on this vehicle.
+receiver retains an artwork transfer ID but has no artwork-data callback. The driver confirmed
+track information and playback state on the E01 cluster during parked testing.
+DiPlay's cluster notes explain that the placeholder bypasses artwork-layer initialization waits
+and errors, and its E01 release notes say the instrument card does not show covers. There is
+therefore no verified safe end-to-end E01 artwork path to port; the existing media-card behavior
+is retained rather than changing the working iAP2 connection or risking the factory cluster.
 
 The card may temporarily set the Android system setting `BTAudio` to `Connected` without root.
 The original value is saved before the write and restored on release; if another process changes
@@ -26,7 +42,7 @@ the setting meanwhile, its newer value is left alone. A pending restoration is r
 app startup after an unexpected process termination. A denied setting write is logged and does not
 stop CarPlay. Settings separately control the wheel adapter, cluster card, BTAudio adjustment and
 three-finger quick bar; all default on for this E01 build. They require a parked validation before
-relying on them. HardKey, wireless and active cluster navigation remain disabled.
+relying on them. Wireless and active cluster navigation remain disabled.
 
 The quick bar imports [Mario's DiPlay-Geely-E01](https://github.com/MarioZero99/DiPlay-Geely-E01)
 `ThreeFingerSwipeDetector.kt` and adapts `QuickHudView.kt` at the reference commit above.
@@ -35,6 +51,32 @@ These files are AGPL-3.0-only; the license text is
 audio stream selection effective on the next connection, day/night and exit. Before a stream is
 selected, Coorlay's original audio route is unchanged. The horizontal cluster-fly actions are
 disabled. The combined application's distribution must comply with the applicable AGPL terms.
+The home and settings cockpit palette and arrangement are also adapted from DiPlay/DiAuto and
+are AGPL-3.0-only. The production app uses the green CarPlay icon credited in the upstream notices.
+The home and settings screens use green accents on the dark palette. The home sidebar uses accessible icon-only settings and exit buttons; the settings overview uses matching icons adapted from the supplied Lucide SVGs. See [Lucide's license](licenses/dependencies/Lucide-LICENSE.txt).
+On 2026-12-06 the icon-only home sidebar, settings overview icons and green vehicle switches
+were visually checked on the E01. CarPlay was disconnected during that check.
+The settings tabs update within one panel, with a dedicated vehicle-integration tab. Wireless
+controls are hidden while wireless is disabled, and the USB-current control is hidden while power
+advertisement is omitted. On 2026-12-06 the dark interface, vehicle and connection tabs, and
+return to the running wired CarPlay session were checked on the E01 after an approved installation.
+The first black-corner mask was installed for testing, but the driver reported that its curve did
+not align with CarPlay. The unmasked E01 map showed an approximately 60-pixel outer radius; the
+revised build uses 40 dp (60 pixels at the E01's density). It also uses a full-screen
+connection display and a 0.75-second Siri hold. After installation, the driver confirmed the
+corners aligned and the 0.75-second hold opened Siri. This does not verify microphone audio.
+The connection screen uses non-interactive progress markers and connecting lines. After an
+approved installation, the screen was inspected on the E01 and wired CarPlay reconnected.
+
+The installed v16 test build established wired CarPlay. The driver confirmed touch, music,
+the quick bar, and a correctly proportioned picture above the factory bar (1920 × 640 app
+viewport). Automatic reconnection worked after the duplicate-start guard was added. Navigation
+audio sounded muffled, and Siri did not hear the driver; these issues remain unresolved. The
+driver reports Siri works directly on the phone, but not through CarPlay. The recorded CarPlay
+attempt opened the Android microphone and sent uplink packets; this does not establish that the
+head unit supplied usable audio. Android selected speech-recognition source 6 and input device
+`0x80000004` during that attempt. The wheel-key update passed 488 unit tests and Android lint
+before installation.
 
 ## Diagnostic APK
 
@@ -93,20 +135,6 @@ Tested the diagnostic APK built from `fbf731dd` on the verified E01 `VF12LQJ`, M
 | USB before cable attach | The diagnostic app reported 0 Apple USB devices. Kernel USB inventory showed `04b8:0910` and the Linux USB root hub. The USB permission dump showed no device grant. |
 | USB after cable attach | The app reported 1 Apple USB device. Android USB Host State and kernel USB inventory agreed on `05ac:12a8`. The observed grant for `/dev/bus/usb/001/006` listed UID 10058, the UID of the original app according to the package removal log. The dump showed no grant for diagnostic UID 10059. The diagnostic app enumerates devices through `UsbManager` without requesting permission or opening the device. |
 | AVC | Android enumerated the MediaTek hardware decoder `OMX.MTK.VIDEO.DECODER.AVC` and software decoder `OMX.google.h264.decoder`. The firmware XML declares 64 × 64 through 1920 × 1088 and adaptive playback for the MediaTek decoder. Enumeration and the advertised range leave actual stream decoding and sustained performance unverified. |
-
-Selected head-unit logcat excerpts, with unrelated fields omitted:
-
-```text
-14:11:35.052 ActivityManager Start proc 9294:com.okavango.carplay.dev/u0a59
-14:11:35.587 am_activity_launch_time OkavangoDiagnosticsActivity 558 31761
-14:11:58.451 ActivityManager START USB_DEVICE_ATTACHED com.CarPlay/.coolray.CoolrayActivity
-14:12:01.571 ActivityManager START USB_DEVICE_ATTACHED com.CarPlay/.coolray.CoolrayActivity
-14:12:25.055 ActivityManager START UNINSTALL_PACKAGE package:com.CarPlay
-14:12:26.410 ActivityManager Force stopping com.CarPlay appid=10058 user=-1: uninstall pkg
-14:12:26.731 ActivityManager Force stopping com.CarPlay appid=10058 user=0: pkg removed
-14:12:47.839 ActivityManager Start proc 10289:com.okavango.carplay.dev/u0a59
-14:12:48.747 am_activity_launch_time OkavangoDiagnosticsActivity 934 21231
-```
 
 **Original package removal.** Connecting the phone invoked the existing Android USB route to `com.CarPlay` twice. The owner subsequently confirmed they intentionally uninstalled `com.CarPlay` to prevent those automatic launches and asked to end the uninstall investigation. Both `pm path com.CarPlay` and `pm list packages -u com.CarPlay` returned no entry afterward. The diagnostic ADB commands installed only the new package, started only its activity, and force-stopped only its own package during the refresh. No reinstall, restore, private-data read, or USB-default change was performed.
 

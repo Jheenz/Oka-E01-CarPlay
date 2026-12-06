@@ -2,6 +2,7 @@ package com.coorlay.coolray
 
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
@@ -60,7 +61,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     private val hotspotTasks = Executors.newSingleThreadExecutor { action ->
         Thread(action, "coorlay-hotspot").apply { isDaemon = true }
     }
-    private var hotspotSettings = HotspotSettings("coorlay", "")
+    private var hotspotSettings = HotspotSettings("CarPlay", "")
     private val hotspotAction = BoundedAction(handler, hotspotTasks,
         request = { cancelled -> LegacySoftAp.start(applicationContext, hotspotSettings, cancelled) { log(it, display = false) } },
         failure = { HotspotResult(false, it) }, describe = HotspotResult::describe, label = "HOTSPOT",
@@ -121,9 +122,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     private val prefs by lazy { getSharedPreferences("coolray43", Context.MODE_PRIVATE) }
-    /** «Detailed journal»: packet dumps, Wi-Fi counters, ANW SDK log. Off in releases unless the driver turns it on. */
-    private val detailedLogs get() = prefs.getBoolean(DETAILED_LOGS, BuildConfig.DETAILED_LOGS_DEFAULT)
-    private val journal by lazy { ConnectionJournal(filesDir) { Log.e("coorlay", "Could not write the journal", it) } }
+    private val detailedLogs get() = BuildConfig.DEBUG && prefs.getBoolean(DETAILED_LOGS, BuildConfig.DETAILED_LOGS_DEFAULT)
+    private val journal by lazy { ConnectionJournal(filesDir) { Log.e("CarPlay", "Could not write the journal", it) } }
     private val screens by lazy { SettingsScreens(this, settingsHost, journal) }
     private val settingsHost = object : SettingsScreens.Host {
         override val prefs get() = this@CoolrayActivity.prefs
@@ -145,6 +145,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         override fun vehicleSettingsChanged() = updateVehicleFeatures()
     }
     private lateinit var screen: SurfaceView
+    private lateinit var cornerMask: CarPlayCornerMask
     private lateinit var content: FrameLayout
     private var sessionCanvas: CarPlayResolution.Size? = null
     private lateinit var home: CoorlayHomeView
@@ -203,6 +204,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var bluetoothSnapshot: BluetoothSnapshot? = null
     private var destroyed = false
     @Volatile private var generation = 0
+    private var startingWiredGeneration = -1
     /** This connection's phone: picked by the driver or the only connected one (only that one is tried). */
     private var sessionPhone: String? = null
     /** This connection's first try when the choice timed out; the other paired phones follow. */
@@ -222,6 +224,17 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     private var hardKeys: OemHardKeys? = null
     private val wheelKeys = OemHardKeys.Decoder()
+    private var e01HardKeys: OemHardKeys? = null
+    private val e01HardKeyHandler = E01HardKeyHandler(handler, { button ->
+        val sent = controller?.sendMediaButton(button) == true
+        log("E01 steering media=$button sent=$sent", display = false)
+    }, {
+        if (!destroyed && e01HardKeys != null && videoActive && prefs.getBoolean("e01WheelKeys", true) &&
+            controller?.hasLiveAirPlaySession() == true) {
+            val sent = controller?.requestSiri() == true
+            log("E01 steering Siri sent=$sent", display = false)
+        }
+    })
     private val modeReturn = PendingModeReturn({ task, delay -> handler.postDelayed(task, delay) }, handler::removeCallbacks)
     private val modeCycle = ModeCycle({ SystemClock.uptimeMillis() })
     @Volatile private var clusterNavigation: com.coorlay.hud.CoolrayClusterNavigation? = null
@@ -251,7 +264,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         super.onCreate(state)
         pendingVpn = state?.getBoolean("pendingVpn", false) ?: false
         vpnWindowDeparted = pendingVpn
-        journal.loadHistory()
+        if (BuildConfig.DEBUG) journal.loadHistory()
         E01MediaButtons.releaseReceiver(this)
         e01BtAudio.restore()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -262,6 +275,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         screen.holder.addCallback(this)
         screen.setOnTouchListener { view, event -> handleCarPlayTouch(view, event); true }
         root.addView(screen, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        cornerMask = CarPlayCornerMask(this)
+        root.addView(cornerMask, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         home = CoorlayHomeView(this, listOf(
             { connect(true) }, { connect(false) }, { screens.settingsMenu() }, ::exitPressed
         ))
@@ -308,15 +323,13 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         // keeps its existing fullscreen theme and native navigation behavior.
         if (android.os.Build.VERSION.SDK_INT >= 19) {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_FULLSCREEN
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_FULLSCREEN
         }
         root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
             updateVideoBounds(right - left, bottom - top)
         }
-        ConnectionDiagnostics.platform(this).forEach { log(it, display = false) }
+        if (BuildConfig.DEBUG) ConnectionDiagnostics.platform(this).forEach { log(it, display = false) }
         if (BuildConfig.COOLRAY_INTEGRATION_ENABLED) {
             try { registerReceiver(bluetoothEvents, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply { addAction(OEM_SOURCE_CHANGED); addAction(OEM_CALL_STATE) }) }
             catch (error: Exception) { log("BT STATE receiver: ${error.javaClass.simpleName}: ${error.message}", display = false) }
@@ -422,7 +435,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 log("AUTO USB iPhone attached; dropping the wireless attempt", display = false)
                 stopSession()
             }
-            if (controller == null) connect(false, manual = false)
+            if (shouldStartUsbOnAttach(controller != null, pendingVpn, startingWiredGeneration, generation))
+                connect(false, manual = false)
         }
         if (intent.getBooleanExtra(EXTRA_AUTOSTART, false)) moveToBackgroundForAutostart()
     }
@@ -443,12 +457,25 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         if (params.width != fitted.width || params.height != fitted.height) {
             params.width = fitted.width; params.height = fitted.height; screen.layoutParams = params
         }
+        val maskParams = cornerMask.layoutParams as FrameLayout.LayoutParams
+        if (maskParams.width != fitted.width || maskParams.height != fitted.height) {
+            maskParams.width = fitted.width; maskParams.height = fitted.height; cornerMask.layoutParams = maskParams
+        }
     }
     private fun connect(wireless: Boolean, manual: Boolean = true) {
         if (!BuildConfig.WIRED_ENABLED || (!manual && !BuildConfig.AUTOMATIC_CONNECTION_ENABLED)) return
         if (wireless && !BuildConfig.WIRELESS_ENABLED) {
-            CoorlayPanel(this, "CarPlay Dev").apply {
+            CoorlayPanel(this, "CarPlay").apply {
                 message("This build supports manual USB connection.")
+                show()
+            }
+            return
+        }
+        if (!wireless && !BuildConfig.WIRED_AUTHENTICATION_PROVISIONED) {
+            if (manual) CoorlayPanel(this, getString(R.string.app_name)).apply {
+                message(tr("Для подключения по USB требуются одобренные данные аутентификации.",
+                    "USB CarPlay requires approved accessory provisioning."))
+                action(tr("Закрыть", "Close"), primary = true) { }
                 show()
             }
             return
@@ -545,7 +572,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         fun exit() { stopAuto("exit"); stopSession(releaseHotspot = true); finish() }
         if (controller == null || !videoActive) { exit(); return }
         val panel = CoorlayPanel(this, tr("Выход", "Exit"))
-        panel.message(tr("CarPlay будет отключён. Выйти из coorlay?", "CarPlay will be disconnected. Exit coorlay?"))
+        panel.message(tr("CarPlay будет отключён. Выйти из приложения?", "CarPlay will be disconnected. Exit the app?"))
         panel.action(tr("Выйти", "Exit"), danger = true) { exit() }
         panel.show()
     }
@@ -743,7 +770,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         usbFlow = true
         lastUsbStatus = null
         handler.removeCallbacks(usbNotFound)
-        progress.start(tr("Подключение по USB", "USB connection"),
+        progress.start(tr("Подключение к iPhone", "Connecting to iPhone"),
             listOf(tr("iPhone по USB", "iPhone over USB"), tr("Подготовка CarPlay", "Preparing CarPlay"), tr("Запуск CarPlay", "Starting CarPlay")),
             onCancel = { endUsbFlow(); stopSession(); log(tr("Подключение отменено", "Connection cancelled")) })
     }
@@ -766,8 +793,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 "No iPhone found on USB. Check the cable and plug the iPhone in again.")
             UsbFailure.VPN -> tr("Без разрешения VPN CarPlay по USB не работает. Нажмите «Повторить» и разрешите VPN.",
                 "USB CarPlay does not work without the VPN permission. Press «Try again» and allow VPN.")
-            UsbFailure.START -> tr("CarPlay не запустился. Повторите; если не поможет — сохраните лог: Настройки → Диагностика.",
-                "CarPlay did not start. Try again; if that does not help, save the log: Settings → Diagnostics.")
+            UsbFailure.START -> tr("CarPlay не запустился. Нажмите «Повторить».",
+                "CarPlay did not start. Select Try again.")
         }
         progress.failed(message, tr("Закрыть", "Close") to { endUsbFlow(); stopSession() },
             tr("Повторить", "Try again") to { stopSession(); connect(false) })
@@ -959,7 +986,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 BluetoothAdapter.STATE_ON -> onAndroidBluetoothReady(snapshot, forCarPlay)
                 BluetoothAdapter.STATE_OFF, null -> {
                     if (!enableRequested) {
-                        log(tr("Прямое включение Bluetooth из coorlay…", "Turning on Bluetooth directly from coorlay…"))
+                        log(tr("Прямое включение Bluetooth из CarPlay…", "Turning on Bluetooth directly from CarPlay…"))
                         bluetoothEnabler.start(timeoutMillis = (deadline - SystemClock.uptimeMillis()).coerceIn(1, 5000)) { result ->
                             if (destroyed || request != bluetoothRequest) return@start
                             log(result.describe(), display = false)
@@ -1163,6 +1190,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         if (recoveringUsb) usbRecovery.started() else usbRecovery.reset()
         wiredRequested = !wireless
         val run = ++generation
+        if (!wireless) startingWiredGeneration = run
         // Snapshot on the UI thread once. Settings and subsequent window changes
         // must not change the negotiated canvas or touch coordinates mid-session.
         val display = displaySelection()
@@ -1215,12 +1243,12 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 log("CarPlay bluetoothIDs=${if (mac == null) "none" else "OEM adapter"}", display = false)
                 // Always on since the switch was removed (agreed 2026-10-13).
                 val microphone = true
-                val appName = getString(R.string.carplay_accessory_name)
+                val appName = getString(R.string.app_name)
                 val airplay = AirPlayConfig(appName, CoorlayBootstrap.deviceId(identity), mac ?: NO_BLUETOOTH_ADDRESS, "220.68",
                     AirPlayDisplayConfig(size.width, size.height, fps = 30), hevc = false, microphone = microphone,
                     manufacturer = appName, model = "Coolray Neusoft", oemLabel = "GEELY",
                     // CarPlay's "back to the car" icon; without it iOS shows a blank tile with no label.
-                    icons = listOf(AirPlayIcon(256, 256, resources.openRawResource(R.raw.ic_car_home).use { it.readBytes() })),
+                    icons = listOf(AirPlayIcon(256, 256, resources.openRawResource(R.raw.ic_carplay_return).use { it.readBytes() })),
                     // No AAC next to PCM in the realtime streams: with it the iPhone ended the wireless session
                     // (tester, 2026-10-11) or played music on its own speaker (user, 2026-10-12); test switch removed.
                     detailedDiagnostics = detailedLogs,
@@ -1378,6 +1406,9 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     if (generation == run) {
                         e01NowPlaying = value
                         e01Cluster?.update(value)
+                        handler.post {
+                            if (generation == run && !destroyed) e01MediaButtons.updatePlayback(value.playing)
+                        }
                     }
                 }
                 if (BuildConfig.COOLRAY_INTEGRATION_ENABLED) {
@@ -1415,6 +1446,10 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     log(if (error is StartRefused) error.message.orEmpty()
                         else tr("Запуск не удался", "Start failed") + ": ${error.javaClass.simpleName}: ${error.message}")
                     log(Log.getStackTraceString(error), display = false)
+                }
+            } finally {
+                if (!wireless) handler.post {
+                    if (startingWiredGeneration == run) startingWiredGeneration = -1
                 }
             }
         }
@@ -1514,7 +1549,26 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
 
     private fun updateVehicleFeatures() {
         val live = videoActive && controller?.hasLiveAirPlaySession() == true
-        if (live && prefs.getBoolean("e01WheelKeys", true)) e01MediaButtons.start() else e01MediaButtons.stop()
+        if (live && prefs.getBoolean("e01WheelKeys", true)) {
+            e01MediaButtons.start(e01NowPlaying.playing)
+            if (e01HardKeys == null) {
+                val run = generation
+                lateinit var keys: OemHardKeys
+                keys = OemHardKeys(this, { log(it, display = false) },
+                    ComponentName("com.neusoft.optimus.wheeljack.popview",
+                        "com.neusoft.optimus.wheeljack.popview.filters.AppAidlService")) { key, action ->
+                    handler.post {
+                        if (!destroyed && e01HardKeys === keys && generation == run && videoActive &&
+                            prefs.getBoolean("e01WheelKeys", true) && controller?.hasLiveAirPlaySession() == true) {
+                            if (key == 163 || key == 165 || key == E01HardKeyDecoder.CENTER)
+                                log("E01 factory key=$key action=$action", display = false)
+                            e01HardKeyHandler.onKey(key, action)
+                        }
+                    }
+                }
+                if (keys.start()) e01HardKeys = keys else keys.close()
+            }
+        } else stopE01WheelKeys()
         if (live && prefs.getBoolean("e01ClusterMedia", true)) {
             if (e01Cluster == null) {
                 e01Cluster = E01ClusterMedia(this, e01BtAudio,
@@ -1533,9 +1587,18 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
             swipe.reset()
         }
     }
+
+    private fun stopE01WheelKeys() {
+        e01MediaButtons.stop()
+        val keys = e01HardKeys
+        e01HardKeys = null
+        keys?.close()
+        e01HardKeyHandler.reset()
+    }
+
     private fun statusLabel(value: CarPlayStatus): String = when (value) {
-        CarPlayStatus.WaitingForIphone -> tr("Android не видит USB-устройство Apple. Переподключите USB и откройте журнал.",
-            "Android does not see an Apple USB device. Reconnect USB and open the journal.")
+        CarPlayStatus.WaitingForIphone -> tr("iPhone не обнаружен. Переподключите кабель USB.",
+            "iPhone not detected. Reconnect the USB cable.")
         CarPlayStatus.RequestingIphonePermission -> tr("USB: отметьте «Использовать по умолчанию» и разрешите доступ",
             "USB: tick «Use by default» and allow access")
         CarPlayStatus.Pairing -> tr("Сопряжение с iPhone; подтвердите доверие на телефоне", "Pairing with the iPhone; tap «Trust» on the phone")
@@ -1570,7 +1633,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     private fun showHome() {
         videoActive = false
-        e01MediaButtons.stop()
+        stopE01WheelKeys()
         val e01Media = e01Cluster; e01Cluster = null; e01Media?.close()
         e01NowPlaying = com.coorlay.media.CarPlayNowPlaying()
         if (::quickBar.isInitialized) quickBar.dismissNow()
@@ -1738,7 +1801,8 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         hardKeys?.close(); hardKeys = null
         try { unregisterReceiver(bluetoothEvents) } catch (_: Exception) { }
         try { unregisterReceiver(p2pEvents) } catch (_: Exception) { }
-        screens.close(); journal.close()
+        screens.close()
+        if (BuildConfig.DEBUG) journal.close()
         tasks.shutdown(); bluetoothTasks.shutdownNow(); bluetoothEnableTasks.shutdownNow(); hotspotTasks.shutdown(); super.onDestroy()
     }
     private fun recordUsbDiagnostics() {
@@ -1752,10 +1816,11 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
      */
     @Suppress("UNUSED_PARAMETER")
     private fun log(message: String, display: Boolean = true) {
+        if (!BuildConfig.DEBUG) return
         if (!com.coorlay.orchestration.TransportLogPolicy.keep(message, detailedLogs)) return
         val safe = DiagnosticLogExporter.sanitize(message)
         journal.add(safe)
-        Log.i("coorlay", safe)
+        Log.i("CarPlay", safe)
     }
 }
 

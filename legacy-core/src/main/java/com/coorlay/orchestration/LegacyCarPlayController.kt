@@ -1,5 +1,6 @@
 package com.coorlay.orchestration
 
+import com.coorlay.legacy.core.BuildConfig
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
@@ -1989,13 +1990,13 @@ class CarPlayController(
         }
         config.wirelessBluetoothDeviceAddress?.let { selected ->
             return bonded.firstOrNull { it.address.equals(selected, ignoreCase = true) }
-                ?: throw IOException("The selected iPhone is no longer paired. Choose it again in CuRPlay.")
+                ?: throw IOException("The selected iPhone is no longer paired. Choose it again in CarPlay.")
         }
         val iPhones = bonded.filter { device ->
             bluetoothName(device)?.contains("iPhone", ignoreCase = true) == true
         }
         val directlyConnectedIPhones = iPhones.filter(::isBluetoothDeviceConnected)
-        Log.i(
+        if (BuildConfig.DEBUG) Log.i(
             IphoneCarPlayConfiguration.TAG,
             "wireless Bluetooth bondedIPhones=${iPhones.size} " +
                 "directlyConnected=${directlyConnectedIPhones.size}",
@@ -2319,7 +2320,7 @@ class CarPlayController(
         if (!TransportLogPolicy.keep(message, config.detailedTransportLogs)) return
         val listener = uiListener
         if (listener == null) {
-            Log.i(IphoneCarPlayConfiguration.TAG, logcatSafe(message))
+            if (BuildConfig.DEBUG) Log.i(IphoneCarPlayConfiguration.TAG, logcatSafe(message))
             return
         }
         try {

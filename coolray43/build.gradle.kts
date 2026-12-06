@@ -13,12 +13,20 @@ val stagedAuthentication = layout.buildDirectory.dir("generated/okavango-auth-as
 val signingStore = providers.environmentVariable("COORLAY_SIGNING_STORE_FILE").orNull
     ?.let { file(it).canonicalFile }
     ?: rootProject.file("build-inputs/signing/okavango-dev.keystore").canonicalFile
-// storePassword, keyAlias and keyPassword of the keystore; without this file the debug-keystore defaults apply.
+// The debug variant retains the existing development identity.
 val signingProperties = (providers.environmentVariable("COORLAY_SIGNING_PROPERTIES").orNull
     ?.let { file(it).canonicalFile }
     ?: rootProject.file("build-inputs/signing/signing.properties").canonicalFile)
     .takeIf { it.isFile }
     ?.let { Properties().apply { it.inputStream().use { input -> load(input) } } }
+val releaseSigningDirectory = file("${System.getProperty("user.home")}/.android/okavango-carplay-release")
+val releaseSigningStore = providers.environmentVariable("OKAVANGO_RELEASE_STORE_FILE").orNull
+    ?.let { file(it).canonicalFile } ?: releaseSigningDirectory.resolve("release.p12")
+val releaseSigningProperties = providers.environmentVariable("OKAVANGO_RELEASE_SIGNING_PROPERTIES").orNull
+    ?.let { file(it).canonicalFile } ?: releaseSigningDirectory.resolve("release-signing.properties")
+val releaseCredentials = releaseSigningProperties.takeIf { it.isFile }
+    ?.let { Properties().apply { it.inputStream().use(::load) } }
+val releaseCredentialNames = listOf("storePassword", "keyAlias", "keyPassword")
 android {
     namespace = "com.coorlay.coolray"
     compileSdk = 37
@@ -28,15 +36,15 @@ android {
     useLibrary("android.test.runner")
     useLibrary("android.test.base")
     defaultConfig {
-        applicationId = "com.okavango.carplay.dev"
+        applicationId = "com.okavango.carplay"
         minSdk = 22
         targetSdk = 22
-        versionCode = 16
-        versionName = "1.0.4-2-okavango-dev"
+        versionCode = 17
+        versionName = "1.0.0"
         multiDexEnabled = true
         // ClusterMediaTest's relay runs in the test package's own process, which loads only the main DEX.
         multiDexKeepProguard = file("multidex-test-keep.pro")
-        buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", "true")
+        buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", "false")
         buildConfigField("boolean", "WIRED_ENABLED", wiredEnabled.toString())
         buildConfigField("boolean", "WIRED_AUTHENTICATION_PROVISIONED", authenticationProvisioned.toString())
         buildConfigField("boolean", "OMIT_POWER_SOURCE_UPDATE", "true")
@@ -48,7 +56,7 @@ android {
         testInstrumentationRunner = "com.coorlay.coolray.CoolrayTestRunner"
         ndk { abiFilters += "armeabi-v7a" }
     }
-    if (wiredEnabled) {
+    if (wiredEnabled && authentication != null) {
         sourceSets.getByName("main").assets.directories += stagedAuthentication.get().asFile.absolutePath
     }
     compileOptions {
@@ -63,15 +71,28 @@ android {
             keyAlias = it.getProperty("keyAlias")
             keyPassword = it.getProperty("keyPassword")
         }
-        enableV1Signing = true; enableV2Signing = true
+        enableV1Signing = true
+        enableV2Signing = true
+    }
+    signingConfigs.create("release") {
+        storeFile = releaseSigningStore
+        storeType = "PKCS12"
+        storePassword = releaseCredentials?.getProperty("storePassword")
+        keyAlias = releaseCredentials?.getProperty("keyAlias")
+        keyPassword = releaseCredentials?.getProperty("keyPassword")
+        enableV1Signing = true
+        enableV2Signing = true
+    }
+    buildTypes.getByName("debug") {
+        applicationIdSuffix = ".dev"
+        versionNameSuffix = "-dev"
+        buildConfigField("boolean", "DETAILED_LOGS_DEFAULT", "true")
     }
     buildTypes.getByName("release") {
-        // Debug and release variants use the isolated Okavango development key.
-        isMinifyEnabled = true
-        signingConfig = signingConfigs.getByName("debug")
-        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-        // A release writes nothing to logcat: the firmware's logTool.sh copies logcat to the flash all the time.
-        if (!defaultConfig.versionName.orEmpty().endsWith("-debug")) proguardFiles("proguard-nolog.pro")
+        isDebuggable = false
+        isMinifyEnabled = false
+        isShrinkResources = false
+        signingConfig = signingConfigs.getByName("release")
     }
     // Factory API-18 installation, not a Play Store publication.
     lint { abortOnError = true; disable += "ExpiredTargetSdkVersion" }
@@ -85,20 +106,22 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
 }
-val verifyDevelopmentInputs by tasks.registering {
+val verifyReleaseSigning by tasks.registering {
     doLast {
-        check(signingStore.isFile) { "APK signing keystore is missing: $signingStore" }
-        if (authentication != null) {
-            check(authenticationAssetNames.all {
-                authentication.resolve(it).let { path -> path.isFile && path.length() > 0 }
-            }) { "Approved MFi accessory inputs are missing." }
+        check(releaseSigningStore.isFile &&
+            releaseCredentialNames.all { !releaseCredentials?.getProperty(it).isNullOrBlank() }) {
+            "Configure the permanent APK signing key as described in build-inputs/README.md."
         }
     }
 }
-tasks.named("preBuild") { dependsOn(verifyDevelopmentInputs) }
+tasks.matching { it.name == "packageRelease" || it.name == "validateSigningRelease" }
+    .configureEach { dependsOn(verifyReleaseSigning) }
 if (authentication != null) {
+    val verifyAuthentication by tasks.registering {
+        doLast { check(authenticationProvisioned) { "Approved MFi accessory inputs are missing." } }
+    }
     val stageAuthentication by tasks.registering(Sync::class) {
-        dependsOn(verifyDevelopmentInputs)
+        dependsOn(verifyAuthentication)
         from(authentication) { include(authenticationAssetNames) }
         into(stagedAuthentication)
     }

@@ -1,5 +1,6 @@
 package com.coorlay.media
 
+import com.coorlay.legacy.core.BuildConfig
 import android.media.AudioFormat as AndroidAudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -151,7 +152,7 @@ internal class MicrophoneUplink(
                 isDaemon = true
                 start()
             }
-            Log.i(
+            if (BuildConfig.DEBUG) Log.i(
                 TAG,
                 "microphone uplink started $status " +
                     "channels=${config.channels} frameMs=${config.frameMillis} port=${config.port}",
@@ -240,7 +241,7 @@ internal class MicrophoneUplink(
         if (encodeFrames == ENCODE_STATS_FRAMES) {
             val line = "microphone Opus encode avg=%.1fms max=%.1fms frames=%d".format(java.util.Locale.US,
                 encodeTotalNs / 1e6 / encodeFrames, encodeMaxNs / 1e6, encodeFrames)
-            Log.i(TAG, line)
+            if (BuildConfig.DEBUG) Log.i(TAG, line)
             onStats(line)
             encodeFrames = 0; encodeTotalNs = 0; encodeMaxNs = 0
         }
@@ -259,7 +260,7 @@ internal class MicrophoneUplink(
             datagram.setData(packet, 0, size)
             socket.send(datagram)
             if (firstPacketLogged.compareAndSet(false, true)) {
-                Log.i(
+                if (BuildConfig.DEBUG) Log.i(
                     TAG,
                     "microphone first packet bytes=$size body=$bodyLength " +
                         "head=${packet.copyOf(minOf(size, 16)).toHexString()} " +

@@ -12,7 +12,7 @@ class HeadUnitNetworkTest {
             val network = HeadUnitNetwork.generate()
             network.validate() // the SoftAP rules
             assertNull(ManualHotspotValidation.validate(network.ssid, network.credential)) // CarPlayRuntimeConfig rules
-            assertTrue(network.ssid, network.ssid.matches(Regex("coorlay-[A-Z2-9]{4}")))
+            assertTrue(network.ssid, network.ssid.matches(Regex("CarPlay-[A-Z2-9]{4}")))
             assertTrue(network.credential.length == 12)
         }
     }

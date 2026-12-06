@@ -27,7 +27,7 @@ internal object HeadUnitNetwork {
     private const val SSID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
     fun generate(random: java.util.Random = java.security.SecureRandom()): HotspotSettings = HotspotSettings(
-        "coorlay-" + (1..4).map { SSID_ALPHABET[random.nextInt(SSID_ALPHABET.length)] }.joinToString(""),
+        "CarPlay-" + (1..4).map { SSID_ALPHABET[random.nextInt(SSID_ALPHABET.length)] }.joinToString(""),
         (1..12).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString(""))
 
     fun saved(prefs: android.content.SharedPreferences) =

@@ -1,5 +1,6 @@
 package com.coorlay.network
 
+import com.coorlay.legacy.core.BuildConfig
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.coorlay.transport.EthernetIpv6Codec
@@ -184,7 +185,7 @@ class Ipv6NcmBridge(
     }
 
     private fun diagnostic(message: String) {
-        Log.i(TAG, message)
+        if (BuildConfig.DEBUG) Log.i(TAG, message)
         onDiagnostic(message)
     }
 

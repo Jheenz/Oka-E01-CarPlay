@@ -1,5 +1,6 @@
 package com.coorlay.airplay
 
+import com.coorlay.legacy.core.BuildConfig
 import com.coorlay.media.StreamThreadPriority
 import java.io.Closeable
 import java.io.IOException
@@ -167,14 +168,14 @@ class AudioStream(
                 buffer.copyInto(rtp, 0, 0, RTP_HEADER_LEN)
                 val decryptedNumber = decryptedPackets.incrementAndGet()
                 if (decryptedNumber <= FIRST_PACKET_LOG_COUNT) {
-                    android.util.Log.i(
+                    if (BuildConfig.DEBUG) android.util.Log.i(
                         TAG,
                         "audio stream type=$streamType packet=$decryptedNumber sample=$sample " +
                             "wireBytes=$length payloadBytes=${rtp.size - RTP_HEADER_LEN} " +
                             "payloadHead=${rtp.copyOfRange(RTP_HEADER_LEN, minOf(rtp.size, RTP_HEADER_LEN + 16)).toHexString()}",
                     )
                 } else if (decryptedNumber % PACKET_LOG_INTERVAL == 0) {
-                    android.util.Log.i(
+                    if (BuildConfig.DEBUG) android.util.Log.i(
                         TAG,
                         "audio stream type=$streamType decrypted=$decryptedNumber " +
                             "authFailures=${authenticationFailures.get()}",
