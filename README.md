@@ -10,13 +10,17 @@
 ![Wired](https://img.shields.io/badge/Wired-Verified-success)
 ![Wireless](https://img.shields.io/badge/Wireless-In%20development-orange)
 
-[Releases](https://github.com/Jheenz/Okavango-E01-CarPlay/releases) · [Installation](#installation) · [Compatibility](#compatibility) · [Development](#development) · [Credits](#credits-and-licenses)
+[Releases](https://github.com/Jheenz/Okavango-E01-CarPlay/releases) · [Screenshots](#screenshots) · [Installation](#installation) · [Compatibility](#compatibility) · [Development](#development) · [Credits](#credits-and-licenses)
 
 </div>
 
 An independent CarPlay receiver adapted for the Geely Okavango E01 / Neusoft smart platform. Built on Coorlay with vehicle-specific integrations for the original display, steering wheel controls, instrument cluster and factory audio system.
 
 The app appears as **CarPlay** on the head unit. Wired CarPlay has been verified on the reference vehicle without an external CarPlay dongle.
+
+<p align="center">
+  <img src="docs/screenshots/e01-session.png" alt="Connected CarPlay dashboard" width="100%">
+</p>
 
 ## Features
 
@@ -28,6 +32,35 @@ The app appears as **CarPlay** on the head unit. Wired CarPlay has been verified
 - **Three-finger quick bar** — convenient session controls over the CarPlay screen.
 - **Geely return tile** — vehicle-specific return shortcut.
 - **Factory audio restoration** — original audio and steering wheel controls return after disconnecting.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/e01-home.png" alt="Application Home">
+      <br>
+      <strong>Application Home</strong>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/e01-settings.png" alt="Settings Overview">
+      <br>
+      <strong>Settings Overview</strong>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/e01-current.png" alt="USB Connection Progress" width="100%">
+  <br>
+  <strong>USB Connection Progress</strong>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/e01-cluster.png" alt="Instrument Cluster Integration">
+  <br>
+  <strong>Instrument Cluster Integration</strong>
+</p>
 
 ## Compatibility
 
