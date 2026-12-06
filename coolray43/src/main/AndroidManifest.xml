@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- MODE rotation brings CarPlay back over the OEM radio/Bluetooth screen. -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <!-- Frees UDP 5353 when another app's background process holds it (wireless CarPlay mDNS). -->
@@ -27,5 +28,8 @@
             android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false">
             <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
         </service>
+        <receiver android:name=".E01MediaButtonReceiver" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON" /></intent-filter>
+        </receiver>
     </application>
 </manifest>

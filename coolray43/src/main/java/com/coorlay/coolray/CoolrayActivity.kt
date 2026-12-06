@@ -27,6 +27,8 @@ import com.coorlay.network.WifiP2pGroupManager
 import com.coorlay.orchestration.*
 import com.coorlay.transport.Iap2IdentificationConfig
 import com.coorlay.transport.LegacyUsbNative
+import com.shilapi.xcertplay.ui.ThreeFingerSwipeDetector
+import com.shilapi.xcertplay.ui.component.QuickHudView
 import java.util.concurrent.Executors
 
 /** Native API-18 shell for the measured Neusoft/Coolray head unit. */
@@ -140,12 +142,16 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         override fun displaySelection() = this@CoolrayActivity.displaySelection()
         override fun recordUsbDiagnostics() = this@CoolrayActivity.recordUsbDiagnostics()
         override fun wallpaperChanged() = home.invalidate()
+        override fun vehicleSettingsChanged() = updateVehicleFeatures()
     }
     private lateinit var screen: SurfaceView
     private lateinit var content: FrameLayout
     private var sessionCanvas: CarPlayResolution.Size? = null
     private lateinit var home: CoorlayHomeView
     private lateinit var sessionBar: LinearLayout
+    private lateinit var quickBar: QuickHudView
+    private val swipe by lazy { ThreeFingerSwipeDetector(dp(72).toFloat(), 1.15f, 350L) }
+    private var quickNight = false
     /** The coorlay home screen is shown over a running CarPlay session («Назад»). */
     private var menuOverCarPlay = false
     private var sessionWireless = false
@@ -206,6 +212,14 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     private val usbRecovery = UsbRecoveryPolicy()
     private var usbRecoveryTask: Runnable? = null
     private var wiredRequested = false
+    private val e01BtAudio by lazy { E01BtAudioSetting(this, { log(it, display = false) }) }
+    @Volatile private var e01Cluster: E01ClusterMedia? = null
+    @Volatile private var e01NowPlaying = com.coorlay.media.CarPlayNowPlaying()
+    private val e01MediaButtons by lazy {
+        E01MediaButtons(this, { prefs.getBoolean("e01WheelKeys", true) &&
+            videoActive && controller?.hasLiveAirPlaySession() == true },
+            { controller?.sendMediaButton(it) == true })
+    }
     private var hardKeys: OemHardKeys? = null
     private val wheelKeys = OemHardKeys.Decoder()
     private val modeReturn = PendingModeReturn({ task, delay -> handler.postDelayed(task, delay) }, handler::removeCallbacks)
@@ -238,13 +252,15 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         pendingVpn = state?.getBoolean("pendingVpn", false) ?: false
         vpnWindowDeparted = pendingVpn
         journal.loadHistory()
+        E01MediaButtons.releaseReceiver(this)
+        e01BtAudio.restore()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = FrameLayout(this)
         content = root
         root.setBackgroundColor(Color.BLACK)
         screen = SurfaceView(this)
         screen.holder.addCallback(this)
-        screen.setOnTouchListener { view, event -> sendTouch(view, event); true }
+        screen.setOnTouchListener { view, event -> handleCarPlayTouch(view, event); true }
         root.addView(screen, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         home = CoorlayHomeView(this, listOf(
             { connect(true) }, { connect(false) }, { screens.settingsMenu() }, ::exitPressed
@@ -270,6 +286,23 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         // everything else goes to the journal (Settings → Diagnostics).
         progress = ConnectionProgressView(this)
         root.addView(progress, FrameLayout.LayoutParams(-1, -1))
+        quickBar = QuickHudView(this, false, prefs.getInt("e01NavigationStream", android.media.AudioManager.STREAM_MUSIC),
+            onDisconnect = { quickBar.dismissNow(); stopAuto("disconnect"); stopSession(releaseHotspot = true) },
+            onAudioSelected = { stream ->
+                prefs.edit().putInt("e01NavigationStream", stream).apply()
+                quickBar.dismissNow()
+                Toast.makeText(this, tr("Аудиоканал применится при следующем подключении",
+                    "Audio routing applies at the next connection"), Toast.LENGTH_SHORT).show()
+            },
+            onToggleNight = {
+                val next = !quickNight
+                if (controller?.setNightMode(next) == true) quickNight = next
+                else log("Quick bar: could not send night mode")
+                quickBar.setNight(quickNight)
+            },
+            onExit = { quickBar.dismissNow(); stopSession(releaseHotspot = true); finish() },
+            onDismiss = { quickBar.dismissNow() })
+        root.addView(quickBar, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         // Newer test Android has a software navigation bar; the API-18 head unit
         // keeps its existing fullscreen theme and native navigation behavior.
@@ -363,6 +396,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     /** Ordinary Android media keys (other firmwares, USB/Bluetooth remotes). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (e01MediaButtons.dispatch(event)) return true
         if (!BuildConfig.COOLRAY_INTEGRATION_ENABLED) return super.dispatchKeyEvent(event)
         val active = controller
         if (active != null) {
@@ -1211,18 +1245,17 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                     manualHotspotSecurity = if (passphrase.isEmpty()) ManualHotspotSecurity.OPEN else ManualHotspotSecurity.WPA2,
                     wirelessBluetoothDeviceAddress = if (wireless) sessionPhone ?: prefs.getString(CHOSEN_PHONE, null) else null,
                     wirelessBluetoothPreferredAddress = sessionPreferredPhone ?: prefs.getString(LAST_PHONE, null),
-                    wiredUsbConfiguration = if (wireless) null else 4,
                     availableCurrentMilliAmps = 0,
                     advertisePowerSourceUpdate = !BuildConfig.OMIT_POWER_SOURCE_UPDATE,
                     detailedTransportLogs = detailedLogs)
                 if (!wireless) log("USB configuration preference=${runtime.wiredUsbConfiguration ?: "auto"}; " +
                     "PowerSourceUpdate=${if (runtime.advertisePowerSourceUpdate) "enabled" else "omitted"}; " +
                     "factory charging preserved", display = false)
-                val mediaSink = AndroidMediaSink(this, size.width, size.height,
-                    preferredDecoder = "OMX.MTK.VIDEO.DECODER.AVC", report = { log(it) },
+                val mediaSink = AndroidMediaSink(this, size.width, size.height, report = { log(it) },
                     onVideoActive = { runOnUiThread { if (generation == run && !destroyed) {
                         if (wireless && !videoActive) handler.postDelayed({ if (generation == run && !destroyed) bluetoothOffForCarPlay(run, 1) }, BT_OFF_DELAY_MS)
                         videoActive = true
+                        updateVehicleFeatures()
                         cancelUsbRecovery()
                         usbRecovery.reset()
                         // Connected: the card goes (also a «CarPlay отключён» one after USB came back by itself),
@@ -1234,6 +1267,7 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                         if (!resumed) bringToFront()
                     } } },
                     onMusicFocusLost = lost@{
+                        e01Cluster?.audioOwnershipChanged()
                         controller?.callPhase()?.let { phase ->
                             // changeModes and Pause during a call made the iPhone reconsider the call's audio route.
                             log("CALL: audio focus lost during the call (phase=$phase, ${oemAudioState()}); " +
@@ -1252,7 +1286,11 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                         log("Another sound source: CarPlay music muted, changeModes take=${taken == true}, pause sent=${sent == true}", display = false)
                         runOnUiThread { if (!destroyed) log("AUDIO after loss: ${oemAudioState()}", display = false) }
                     },
-                    onMusicFocusRegained = { runOnUiThread { modeCycle.carPlayActive() } })
+                    onMusicFocusRegained = {
+                        e01Cluster?.audioOwnershipChanged()
+                        runOnUiThread { modeCycle.carPlayActive() }
+                    },
+                    navigationStreamType = prefs.getInt("e01NavigationStream", -1).takeIf { it in 0..20 })
                 newSink = mediaSink
                 if (screen.holder.surface.isValid) mediaSink.setSurface(screen.holder.surface)
                 val media = CarPlayMediaEngine(mediaSink, microphoneEnabled = microphone,
@@ -1335,6 +1373,13 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
                 newController = receiver
                 if (generation != run) { receiver.close(); mediaSink.close(); return@execute }
                 sink = mediaSink; controller = receiver
+                e01NowPlaying = com.coorlay.media.CarPlayNowPlaying()
+                receiver.nowPlayingListener = { value ->
+                    if (generation == run) {
+                        e01NowPlaying = value
+                        e01Cluster?.update(value)
+                    }
+                }
                 if (BuildConfig.COOLRAY_INTEGRATION_ENABLED) {
                     val navigation = com.coorlay.hud.CoolrayClusterNavigation(this) { log(it, display = false) }
                     clusterNavigation = navigation
@@ -1438,6 +1483,56 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
         // lifted moved the second into slot 0 and released slot 1 at the corner, DiPlay #912).
         controller?.sendTouch(CarPlayTouchMapper.contacts(event, view.width, view.height))
     }
+    private fun handleCarPlayTouch(view: View, event: MotionEvent) {
+        if (!videoActive || !prefs.getBoolean("e01QuickBar", true)) {
+            swipe.reset()
+            sendTouch(view, event)
+            return
+        }
+        val phase = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> ThreeFingerSwipeDetector.Phase.DOWN
+            MotionEvent.ACTION_MOVE -> ThreeFingerSwipeDetector.Phase.MOVE
+            MotionEvent.ACTION_POINTER_DOWN -> ThreeFingerSwipeDetector.Phase.POINTER_DOWN
+            MotionEvent.ACTION_POINTER_UP -> ThreeFingerSwipeDetector.Phase.POINTER_UP
+            MotionEvent.ACTION_UP -> ThreeFingerSwipeDetector.Phase.UP
+            MotionEvent.ACTION_CANCEL -> ThreeFingerSwipeDetector.Phase.CANCEL
+            else -> return
+        }
+        var x = 0f; var y = 0f
+        for (index in 0 until event.pointerCount) { x += event.getX(index); y += event.getY(index) }
+        when (swipe.onTouch(phase, event.pointerCount, event.eventTime, x / event.pointerCount, y / event.pointerCount)) {
+            ThreeFingerSwipeDetector.Decision.PASS -> sendTouch(view, event)
+            ThreeFingerSwipeDetector.Decision.ARM -> controller?.sendTouch(emptyList())
+            ThreeFingerSwipeDetector.Decision.TRIGGER -> {
+                quickBar.setNight(quickNight)
+                quickBar.setAudioStream(prefs.getInt("e01NavigationStream", android.media.AudioManager.STREAM_MUSIC))
+                quickBar.open()
+            }
+            else -> Unit
+        }
+    }
+
+    private fun updateVehicleFeatures() {
+        val live = videoActive && controller?.hasLiveAirPlaySession() == true
+        if (live && prefs.getBoolean("e01WheelKeys", true)) e01MediaButtons.start() else e01MediaButtons.stop()
+        if (live && prefs.getBoolean("e01ClusterMedia", true)) {
+            if (e01Cluster == null) {
+                e01Cluster = E01ClusterMedia(this, e01BtAudio,
+                    { prefs.getBoolean("e01BtAudio", true) },
+                    { sink?.musicYielded == false }) { log(it, display = false) }
+                e01Cluster?.update(e01NowPlaying)
+            }
+        } else {
+            val cluster = e01Cluster
+            e01Cluster = null
+            cluster?.close()
+        }
+        if (!prefs.getBoolean("e01BtAudio", true)) e01BtAudio.restore()
+        if (!prefs.getBoolean("e01QuickBar", true)) {
+            quickBar.dismissNow()
+            swipe.reset()
+        }
+    }
     private fun statusLabel(value: CarPlayStatus): String = when (value) {
         CarPlayStatus.WaitingForIphone -> tr("Android не видит USB-устройство Apple. Переподключите USB и откройте журнал.",
             "Android does not see an Apple USB device. Reconnect USB and open the journal.")
@@ -1475,6 +1570,11 @@ class CoolrayActivity : Activity(), SurfaceHolder.Callback {
     }
     private fun showHome() {
         videoActive = false
+        e01MediaButtons.stop()
+        val e01Media = e01Cluster; e01Cluster = null; e01Media?.close()
+        e01NowPlaying = com.coorlay.media.CarPlayNowPlaying()
+        if (::quickBar.isInitialized) quickBar.dismissNow()
+        swipe.reset()
         menuOverCarPlay = false
         handler.removeCallbacks(hideSessionBar)
         home.visibility = View.VISIBLE; sessionBar.visibility = View.GONE

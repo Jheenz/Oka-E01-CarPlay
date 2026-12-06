@@ -37,6 +37,7 @@ internal class SettingsScreens(private val activity: Activity, private val host:
         fun recordUsbDiagnostics()
         /** The background picture changed; redraw the home screen. */
         fun wallpaperChanged()
+        fun vehicleSettingsChanged()
     }
 
     // Off the journal worker: a 3 MB export must not delay journal writes or the folder picker.
@@ -88,6 +89,24 @@ internal class SettingsScreens(private val activity: Activity, private val host:
             panel.body.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         }
         panel.action(tr("Сохранить лог", "Save log")) { chooseLogDirectory() }
+        val vehicle = panel.section(tr("Интеграция автомобиля", "Vehicle integration"))
+        setting(panel, vehicle, "e01WheelKeys", true, tr("Кнопки руля", "Steering-wheel media keys"),
+            tr("Предыдущий и следующий трек во время CarPlay", "Previous and next track during CarPlay")) {
+            host.vehicleSettingsChanged()
+        }
+        setting(panel, vehicle, "e01ClusterMedia", true, tr("Музыка на приборной панели", "Instrument music card"),
+            tr("Название, исполнитель и состояние воспроизведения", "Track, artist and playback state")) {
+            host.vehicleSettingsChanged()
+        }
+        setting(panel, vehicle, "e01BtAudio", true, "BTAudio",
+            tr("Временно изменить и восстановить настройку для приборной панели",
+                "Temporarily adjust and restore the factory setting for the music card")) {
+            host.vehicleSettingsChanged()
+        }
+        setting(panel, vehicle, "e01QuickBar", true, tr("Панель трёх пальцев", "Three-finger quick bar"),
+            tr("Свайп вниз тремя пальцами во время CarPlay", "Swipe down with three fingers during CarPlay")) {
+            host.vehicleSettingsChanged()
+        }
         // Only while there is something to disconnect.
         if (host.videoActive) panel.action(tr("Отключить CarPlay", "Disconnect CarPlay"), danger = true) {
             host.stopSession(); host.log(tr("Отключено", "Disconnected"))

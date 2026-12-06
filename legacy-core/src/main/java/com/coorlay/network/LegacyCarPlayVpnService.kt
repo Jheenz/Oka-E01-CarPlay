@@ -41,7 +41,6 @@ class CarPlayVpnService : VpnService() {
         data class Failed(val message: String) : AttachResult()
     }
 
-
     private data class AirPlayAttachment(
         val address: InetAddress,
         val config: AirPlayConfig,
@@ -169,11 +168,6 @@ class CarPlayVpnService : VpnService() {
     override fun onDestroy() {
         detach()
         super.onDestroy()
-    }
-
-    override fun onRevoke() {
-        detach()
-        super.onRevoke()
     }
 
     private fun startAirPlayServer(

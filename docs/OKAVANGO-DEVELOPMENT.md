@@ -2,6 +2,40 @@
 
 The branch `okavango/e01-wired-baseline` starts at Coorlay commit `2575a9a0c3f08c5c7c815103ac573d12f68a2ff8`. The development application is `com.okavango.carplay.dev` (CarPlay Dev). Mario’s DiPlay-Geely-E01 commit `473fdc8b78b4104a0f8ee200765ae2b599d1cc7d` is the E01 reference. See [Coorlay’s LICENSE](../LICENSE) and [upstream notices](upstream/THIRD_PARTY_NOTICES.md).
 
+## E01 vehicle integration
+
+The Android media-key adapter follows DiPlay's steering-wheel mapping and live-session ownership
+approach: Next, Previous and Rewind are claimed only while video and an AirPlay session are active.
+The media-button receiver is released when the session ends. The E01's physical wheel has not yet
+been shown to deliver these Android keys to this app; parked validation is required and HardKey
+integration remains disabled. Source reference: DiPlay-Geely-E01 at the commit above,
+`CarPlayMediaKeyMapper.kt` and `HeadUnitMediaButtons.kt` (GPL-3.0).
+
+The existing fullscreen display selection uses the actual viewport, with 1920 × 720 as the E01
+fallback, and aspect-fits the negotiated stream. The E01 media card sends title, album, artist and
+playback state through DiPlay's instrument-server and extraservice endpoints, rate-limited to one
+update per two seconds. It releases the card on disconnect and does not claim it while another
+source owns the audio. The reference Xingrui bridge deliberately sends an HTTP placeholder instead
+of artwork; this port therefore does **not** display album art on the cluster. Coorlay's current
+receiver retains an artwork transfer ID but has no artwork-data callback. Neither cluster artwork
+nor the E01 media-card behavior has been validated on this vehicle.
+
+The card may temporarily set the Android system setting `BTAudio` to `Connected` without root.
+The original value is saved before the write and restored on release; if another process changes
+the setting meanwhile, its newer value is left alone. A pending restoration is retried at the next
+app startup after an unexpected process termination. A denied setting write is logged and does not
+stop CarPlay. Settings separately control the wheel adapter, cluster card, BTAudio adjustment and
+three-finger quick bar; all default on for this E01 build. They require a parked validation before
+relying on them. HardKey, wireless and active cluster navigation remain disabled.
+
+The quick bar imports [Mario's DiPlay-Geely-E01](https://github.com/MarioZero99/DiPlay-Geely-E01)
+`ThreeFingerSwipeDetector.kt` and adapts `QuickHudView.kt` at the reference commit above.
+These files are AGPL-3.0-only; the license text is
+[DiAuto-AGPL-3.0.txt](licenses/DiAuto-AGPL-3.0.txt). The bar offers disconnect, a navigation
+audio stream selection effective on the next connection, day/night and exit. Before a stream is
+selected, Coorlay's original audio route is unchanged. The horizontal cluster-fly actions are
+disabled. The combined application's distribution must comply with the applicable AGPL terms.
+
 ## Diagnostic APK
 
 Build the diagnostic APK from `:diagnostics`. The launcher checks Android API level, the display, connected USB devices and their interfaces, AVC decoder names, and JNI loading with an invalid USB file descriptor. USB refresh, per-device permission requests, and the code 12 open-and-close probe originate from buttons in the diagnostic activity. The probe checks that Android supplied a valid file descriptor, then closes it without claiming an interface or transferring USB data. The standalone diagnostic module has its own manifest and does not compile the CarPlay receiver, transport or vehicle integration classes. Boot and USB-attach launches are disabled. The pinned `:coolray43` application and `:legacy-core` remain in the checkout for regression coverage and future wired work.
@@ -19,7 +53,12 @@ bash ./gradlew :legacy-core:testDebugUnitTest :coolray43:testDebugUnitTest \
 
 The pinned source needs an MFi accessory identity and uses it for authenticated wired negotiation. The APK development signing key serves a separate purpose. If the project has approved file-based material, set `COORLAY_AUTH_ASSETS_DIR` to its external directory, which must contain `offline-mfi/identity.pk8` and `offline-mfi/certificate.p7b`. `CoorlayBootstrap` validates the inputs at runtime and stages them in the app’s private storage. Approval must cover including that identity in this test APK. A signing provider that keeps its key off the device will require an adapter at the local authentication boundary. Apple covers vehicle-side USB CarPlay and authorized software authentication providers under the MFi Program. [Apple MFi FAQ](https://mfi.apple.com/faqs/)
 
-The future wired build requires `-PokavangoAuthorizedWired=true` and an explicit `-PokavangoWiredCurrentMilliAmps=<approved-value>`. Set the advertisement after confirming the port rating or measuring under an approved parked test. The iAP2 advertisement and the physical overcurrent limit are separate. Installation and launch require separate approval.
+The current wired configuration requires neither of the former `-PokavangoAuthorizedWired` or
+`-PokavangoWiredCurrentMilliAmps` properties. It omits `PowerSourceUpdate` rather than advertising
+an unverified current; the hardware's factory charging behavior is unchanged. Acceptance of that
+omission in an authenticated session remains unverified. A functional APK still requires the
+separately authorized MFi files above and the existing development signing inputs. Building and
+installation require separate approval.
 
 ## Parked wheel capture
 
@@ -530,3 +569,23 @@ No authorized authentication assets are provisioned in the current build
 environment. The authentication readiness guard therefore prevents wired
 session activation until approved inputs are supplied. No APK was built or
 installed as part of this consolidation.
+
+## Working upstream baseline · 2026-12-06
+
+The original Coorlay 1.0.4 release established a wired CarPlay session on the
+E01. ADB showed the iPhone's active USB configuration as 6, with a USBMUX
+interface and standard CDC-NCM control/data interfaces. The Coorlay VPN was
+active, MediaTek H.264 decoding was running, and an audio track was active.
+The physical display was 1920 × 720, with a 1920 × 640 video surface; these
+observations alone do not establish image distortion or microphone/touch
+behavior.
+
+The source now restores upstream automatic USB configuration selection and
+standard CDC-NCM discovery rather than forcing configuration 4 or accepting
+the vendor-only fallback. It also restores upstream decoder selection and VPN
+lifecycle behavior. The 1920 × 720 E01 fallback, external authentication
+provisioning, and PowerSourceUpdate omission remain. The selected E01 vehicle
+integrations are now included; cluster artwork remains deferred.
+The omission's acceptance in an authenticated session is not yet verified.
+Commit `2151989` preserves the earlier v16 checkpoint. No APK was built or
+installed for these changes.

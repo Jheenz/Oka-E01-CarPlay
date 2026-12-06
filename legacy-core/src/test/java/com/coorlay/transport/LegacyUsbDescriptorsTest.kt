@@ -19,12 +19,10 @@ class LegacyUsbDescriptorsTest {
         assertEquals(512, ncm.bulkIn.maxPacketSize)
         assertEquals(1, LegacyUsbDescriptors.mux(config)!!.id)
     }
-    @Test fun measuredVendorDataConfigurationIsRecognizedWithoutChangingStandardPriority() {
+    @Test fun measuredDongleWithoutNcmIsNotMisidentifiedAsDirectIphoneCarplay() {
         val configs = LegacyUsbDescriptors.parse(fixture("dongle4.bin"))
         assertEquals(4, configs.size)
-        val chosen = LegacyUsbDescriptors.choose(configs)
-        assertEquals(4, chosen?.id)
-        assertNotNull(LegacyUsbDescriptors.ncm(chosen!!))
+        assertNull(LegacyUsbDescriptors.choose(configs))
     }
     @Test fun alternateConfigurationUsesItsOwnMuxAndNcmDescriptors() {
         val configs = LegacyUsbDescriptors.parse(fixture("iphone6.bin"))
@@ -38,7 +36,7 @@ class LegacyUsbDescriptorsTest {
     }
     @Test fun explicitUnsupportedConfigurationDoesNotFallBackToSix() {
         val configs = LegacyUsbDescriptors.parse(fixture("iphone6.bin"))
-        assertEquals(4, LegacyUsbDescriptors.choose(configs, 4)?.id)
+        assertNull(LegacyUsbDescriptors.choose(configs, 4))
         assertNull(LegacyUsbDescriptors.choose(configs, 7))
         assertEquals(6, LegacyUsbDescriptors.choose(configs, 6)!!.id)
     }
@@ -58,37 +56,5 @@ class LegacyUsbDescriptorsTest {
     @Test fun zeroLengthDescriptorCannotLoopForever() {
         try { LegacyUsbDescriptors.parse(byteArrayOf(0, 2)); fail() }
         catch (_: IllegalArgumentException) { }
-    }
-    @Test fun okavangoVendorNcmAlternateRequiresPairedBulkEndpoints() {
-        val mux = LegacyUsbInterface(1, 0, 255, 254, 2, mutableListOf(
-            LegacyUsbEndpoint(0x81, 2, 512),
-            LegacyUsbEndpoint(0x02, 2, 512),
-        ))
-        val data0 = LegacyUsbInterface(2, 0, 255, 253, 1, mutableListOf())
-        val data1 = LegacyUsbInterface(2, 1, 255, 253, 1, mutableListOf(
-            LegacyUsbEndpoint(0x83, 2, 512),
-            LegacyUsbEndpoint(0x04, 2, 512),
-        ))
-        val data2 = LegacyUsbInterface(2, 2, 255, 253, 1, mutableListOf(
-            LegacyUsbEndpoint(0x83, 2, 512),
-            LegacyUsbEndpoint(0x04, 2, 512),
-        ))
-        val config = LegacyUsbConfiguration(4, mutableListOf(mux, data0, data1, data2))
-        val ncm = LegacyUsbDescriptors.ncm(config)!!
-        assertEquals(2, ncm.control.id)
-        assertEquals(2, ncm.data.id)
-        assertEquals(2, ncm.data.alternateSetting)
-        assertEquals(0x83, ncm.bulkIn.address)
-        assertEquals(0x04, ncm.bulkOut.address)
-        assertNull(ncm.statusIn)
-    }
-    @Test fun vendorNcmFallbackRejectsAlternateWithoutActiveDataPath() {
-        val mux = LegacyUsbInterface(1, 0, 255, 254, 2, mutableListOf())
-        val data1 = LegacyUsbInterface(2, 1, 255, 253, 1, mutableListOf(
-            LegacyUsbEndpoint(0x83, 2, 512),
-            LegacyUsbEndpoint(0x04, 2, 512),
-        ))
-        val config = LegacyUsbConfiguration(4, mutableListOf(mux, data1))
-        assertNull(LegacyUsbDescriptors.ncm(config))
     }
 }

@@ -22,7 +22,8 @@ class AndroidMediaSink(context: Context, private val width: Int = 1920, private 
     private val report: (String) -> Unit = {}, private val onVideoActive: () -> Unit = {},
     onMusicFocusLost: () -> Unit = {}, onMusicFocusRegained: () -> Unit = {},
     /** Smooth video: show main-screen frames at the iPhone's frame times plus a self-adjusting delay. */
-    private val smoothVideo: Boolean = false) : MediaSink, Closeable {
+    private val smoothVideo: Boolean = false,
+    private val navigationStreamType: Int? = null) : MediaSink, Closeable {
     private val video = ConcurrentHashMap<Int, LegacyVideoDecoder>()
     private val audio = ConcurrentHashMap<AudioStreamId, LegacyAudioRenderer>()
     private val microphones = ConcurrentHashMap<AudioStreamId, MicrophoneUplink>()
@@ -60,7 +61,8 @@ class AndroidMediaSink(context: Context, private val width: Int = 1920, private 
     }
     override fun onAudioStarted(id: AudioStreamId, format: AudioFormat, firstSample: Int) = synchronized(audio) {
         audio.remove(id)?.close()
-        audio[id] = LegacyAudioRenderer(format, firstSample, focus, report)
+        val stream = legacyAudioStream(format.audioType, format.payloadType, navigationStreamType)
+        audio[id] = LegacyAudioRenderer(format, firstSample, focus, report, stream)
         audioEverStarted = true
     }
     override fun onAudioRtp(id: AudioStreamId, format: AudioFormat, rtp: ByteArray, sample: Int) {
@@ -96,6 +98,11 @@ class AndroidMediaSink(context: Context, private val width: Int = 1920, private 
         const val INITIAL_PACING_DELAY_NS = 140_000_000L
     }
 }
+
+internal fun legacyAudioStream(audioType: String, payloadType: Int, navigationStream: Int?): Int =
+    if (navigationStream != null && payloadType != AudioChannelMapper.STREAM_TYPE_MAIN_HIGH_AUDIO &&
+        AudioChannelMapper.usesNavigationStream(audioType, payloadType, false))
+        navigationStream else AudioManager.STREAM_MUSIC
 
 private class LegacyVideoDecoder(surface: Surface?, private val width: Int, private val height: Int,
     private val preferred: String, private val recover: () -> Unit, private val report: (String) -> Unit,
@@ -534,7 +541,8 @@ internal fun writeAdtsHeader(target: ByteArray, accessUnitSize: Int, sampleRate:
 }
 
 private class LegacyAudioRenderer(private val format: AudioFormat, private val firstSample: Int,
-    private val focus: LegacyAudioFocus, private val report: (String) -> Unit) : Closeable {
+    private val focus: LegacyAudioFocus, private val report: (String) -> Unit,
+    private val streamType: Int) : Closeable {
     private val packets = LinkedBlockingQueue<Pair<ByteArray, Int>>(192)
     /** Music streams yield to other sources; prompts, Siri and calls keep playing. */
     private val music = format.payloadType == 102 || format.audioType == "media"
@@ -649,7 +657,7 @@ private class LegacyAudioRenderer(private val format: AudioFormat, private val f
             require(minimum > 0) { "Unsupported audio sample rate" }
             // The buffer stays 200 ms above the prebuffer (music: its largest target), so writes before play()
             // never block.
-            val audio = AudioTrack(AudioManager.STREAM_MUSIC, rate, channels, PcmFormat.ENCODING_PCM_16BIT,
+            val audio = AudioTrack(streamType, rate, channels, PcmFormat.ENCODING_PCM_16BIT,
                 maxOf(minimum * 2, bytesFor((if (rebuffering) maxMs else targetMs) + 200)), AudioTrack.MODE_STREAM)
             track = audio
             check(audio.state == AudioTrack.STATE_INITIALIZED) { "AudioTrack did not initialize" }

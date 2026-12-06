@@ -1,0 +1,144 @@
+package com.coorlay.coolray
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.session.MediaSession
+import android.util.Log
+import android.view.KeyEvent
+import com.coorlay.airplay.CarPlayMediaButton
+
+/** E01 Android media keys, based on DiPlay's live-session ownership rule. */
+internal object E01WheelKeys {
+    fun command(keyCode: Int, action: Int, repeat: Int, live: Boolean): Int? {
+        if (!live || action != KeyEvent.ACTION_DOWN || repeat != 0) return null
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_NEXT -> CarPlayMediaButton.NEXT
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> CarPlayMediaButton.PREVIOUS
+            else -> null
+        }
+    }
+
+    fun claims(keyCode: Int, live: Boolean): Boolean = live && when (keyCode) {
+        KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND -> true
+        else -> false
+    }
+}
+
+internal class E01MediaButtons(
+    context: Context,
+    private val isLive: () -> Boolean,
+    private val send: (Int) -> Boolean,
+) {
+    private val app = context.applicationContext
+    private val component = ComponentName(app, E01MediaButtonReceiver::class.java)
+    private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var session: MediaSession? = null
+
+    fun start() {
+        if (session != null || !isLive()) return
+        current = this
+        try {
+            app.packageManager.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP)
+            val receiver = PendingIntent.getBroadcast(app, 0,
+                Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(component), PendingIntent.FLAG_UPDATE_CURRENT)
+            session = MediaSession(app, "Okavango CarPlay").apply {
+                setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+                setMediaButtonReceiver(receiver)
+                setCallback(object : MediaSession.Callback() {
+                    override fun onMediaButtonEvent(intent: Intent): Boolean {
+                        val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return false
+                        return receive(app, event, false)
+                    }
+                    override fun onSkipToNext() { if (isLive()) send(CarPlayMediaButton.NEXT) }
+                    override fun onSkipToPrevious() { if (isLive()) send(CarPlayMediaButton.PREVIOUS) }
+                })
+                isActive = true
+            }
+            @Suppress("DEPRECATION")
+            audio.registerMediaButtonEventReceiver(component)
+        } catch (error: RuntimeException) {
+            Log.e(TAG, "Cannot register steering-wheel media keys", error)
+            stop()
+        }
+    }
+
+    fun dispatch(event: KeyEvent): Boolean {
+        val live = isLive()
+        if (!E01WheelKeys.claims(event.keyCode, live)) return false
+        E01WheelKeys.command(event.keyCode, event.action, event.repeatCount, live)?.let {
+            if (!send(it)) {
+                Log.w(TAG, "Could not send steering-wheel media key")
+                return false
+            }
+        }
+        return true
+    }
+
+    fun stop() {
+        if (current === this) current = null
+        session?.release()
+        session = null
+        releaseReceiver(app)
+    }
+
+    companion object {
+        private const val TAG = "E01MediaButtons"
+        @Volatile private var current: E01MediaButtons? = null
+        private val returned = ArrayDeque<String>()
+
+        @Suppress("DEPRECATION")
+        fun releaseReceiver(context: Context) {
+            val app = context.applicationContext
+            val component = ComponentName(app, E01MediaButtonReceiver::class.java)
+            val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            try {
+                audio.unregisterMediaButtonEventReceiver(component)
+                val receiver = PendingIntent.getBroadcast(app, 0,
+                    Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(component), PendingIntent.FLAG_UPDATE_CURRENT)
+                audio.unregisterMediaButtonEventReceiver(receiver)
+            } catch (error: RuntimeException) {
+                Log.e(TAG, "Cannot unregister steering-wheel media receiver", error)
+            }
+            try {
+                app.packageManager.setComponentEnabledSetting(component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP)
+            } catch (error: RuntimeException) {
+                Log.e(TAG, "Cannot disable steering-wheel media receiver", error)
+            }
+        }
+
+        fun receive(context: Context, event: KeyEvent, ordered: Boolean): Boolean {
+            if (current?.dispatch(event) == true) return true
+            current?.stop() ?: releaseReceiver(context)
+            if (!ordered) {
+                val token = "${event.downTime}:${event.keyCode}:${event.action}:${event.repeatCount}"
+                synchronized(returned) {
+                    if (token in returned) return false
+                    returned.addLast(token)
+                    if (returned.size > 32) returned.removeFirst()
+                }
+                try {
+                    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    audio.dispatchMediaKeyEvent(event)
+                } catch (error: RuntimeException) {
+                    Log.e(TAG, "Cannot return media key to the head unit", error)
+                }
+            }
+            return false
+        }
+    }
+}
+
+class E01MediaButtonReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MEDIA_BUTTON) return
+        val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?: return
+        if (E01MediaButtons.receive(context, event, isOrderedBroadcast) && isOrderedBroadcast) abortBroadcast()
+    }
+}

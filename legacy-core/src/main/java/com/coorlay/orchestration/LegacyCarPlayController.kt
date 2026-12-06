@@ -405,6 +405,21 @@ class CarPlayController(
         }
     }
 
+    fun hasLiveAirPlaySession(): Boolean = !closed && activeSession != null
+
+    fun setNightMode(night: Boolean): Boolean {
+        if (closed) return false
+        val session = activeSession ?: return false
+        return try {
+            touchExecutor.execute {
+                if (!session.setNightMode(night)) debugLog("CarPlay night mode request failed")
+            }
+            true
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            false
+        }
+    }
+
     fun sendTouch(contacts: List<AirPlayContact>): Boolean {
         if (closed) return false
         val session = activeSession ?: return false

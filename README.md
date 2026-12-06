@@ -69,7 +69,11 @@ git push origin FETCH_HEAD:refs/heads/upstream
 
 coorlay — порт DiPlay на Android 4.3. В основе DiPlay лежит xcertplay. [DiPlay](https://github.com/shihabal3amri/DiPlay) · [xcertplay](https://github.com/shilapi/xcertplay) · [Документы исходных проектов](https://github.com/otnep/coorlay/tree/main/docs/upstream)
 
-Проект распространяется по GPL-3.0 «как есть», без гарантий. CarPlay и iPhone — товарные знаки Apple Inc. Geely и Coolray — товарные знаки Geely. Проект не связан с Apple, Geely или Neusoft и не сертифицирован Apple. [LICENSE](https://github.com/otnep/coorlay/blob/main/LICENSE)
+Исходный coorlay распространяется по GPL-3.0 «как есть», без гарантий. CarPlay и iPhone — товарные знаки Apple Inc. Geely и Coolray — товарные знаки Geely. Проект не связан с Apple, Geely или Neusoft и не сертифицирован Apple. [LICENSE](https://github.com/otnep/coorlay/blob/main/LICENSE)
+
+Адаптация Okavango включает панель быстрого доступа DiPlay-Geely-E01 под AGPL-3.0-only;
+см. [лицензию AGPL](docs/licenses/DiAuto-AGPL-3.0.txt) и
+[примечания об интеграции](docs/OKAVANGO-DEVELOPMENT.md#e01-vehicle-integration).
 
 - libopus 1.5.2 (Xiph.Org). [Лицензия](https://github.com/otnep/coorlay/blob/main/legacy-core/src/main/jni/opus/COPYING)
 - Concentus (Opus на Java). [Лицензия](https://github.com/otnep/coorlay/blob/main/legacy-core/src/main/java/org/concentus/LICENSE)
