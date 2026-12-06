@@ -2,8 +2,8 @@
 
 Release candidate for the factory Geely Okavango E01 head unit. The package is
 `com.okavango.carplay`, version code 17. Requires Android 5.1 or 5.1.1 (API 22) and
-ARMv7. Public distribution is pending parked validation of a provisioned
-release APK and clearance for the bundled assets and authentication provisioning.
+ARMv7. The privately provisioned candidate passed parked testing. Public distribution
+requires clearance for the bundled assets and authentication provisioning.
 
 ## Installation
 
@@ -37,29 +37,30 @@ release APK and clearance for the bundled assets and authentication provisioning
 - The candidate supports wired USB. Wireless CarPlay and cluster navigation
   remain disabled. The E01 instrument music card shows text and playback state.
   Album art is unavailable.
-- Earlier v16 testing found muffled navigation audio and no usable Siri
-  microphone input through CarPlay. Siri activation and microphone input are
-  separate checks.
+- Earlier v16 testing found muffled navigation audio and unusable Siri
+  microphone input. The owner reported that navigation audio and Siri voice
+  recognition worked during the v1.0.0 parked test.
 - An APK built without accessory provisioning can open and display its settings.
   Wired CarPlay needs approved provisioning.
 - Other head units and firmware versions have yet to be validated.
 
-## Verification so far
+## Validation
 
 All 495 unit tests, debug and release lint, and the signed release build passed.
 APK inspection verified code 17, version 1.0.0, API 22, ARMv7, v1/v2 signing
 and a non-debuggable manifest. On a parked E01, the unprovisioned build opened
 with the green icon, production settings and a provisioning prompt. The privately
 provisioned build installed over it and rendered the wired CarPlay dashboard.
-The separate v16 development package remained installed.
+The separate v16 development package remained installed. The owner confirmed
+steering-wheel next/previous, Siri activation and voice recognition through the
+E01 microphone, music and navigation audio, the cluster music card, the
+three-finger quick bar, and USB reconnect. Factory audio and steering-wheel
+controls returned after unplugging.
 
-## Parked validation before publication
+## Publication requirements
 
-On the exact signed, provisioned APK intended for release, verify the initial
-USB and VPN prompts, wired connection and reconnect, touch and display fit,
-music and navigation audio, Siri activation and microphone input, steering-wheel
-media controls, cluster metadata, quick bar actions, and restoration of factory
-audio and controls after disconnecting. Keep the validation result with the APK
-checksum. Clear asset and provisioning redistribution before uploading the APK.
+Confirm redistribution rights before attaching an APK. Repeat the parked
+checks on the signed distributable APK if its contents or provisioning differ
+from the tested private candidate.
 
 [Source and notices](../README.md#credits-and-licenses).
